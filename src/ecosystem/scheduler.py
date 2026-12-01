@@ -26,6 +26,9 @@ CHECK_EVERY_SECONDS = 300
 
 # job → (label, default every_hours, default params, env var it needs)
 DEFAULTS = {
+    # first, so the team's latest pipeline is in before research and contacts pick their targets
+    "clickup_sync": ("Sync the team's ClickUp pipeline (relationships, contacts, notes; free)", 24, {},
+                     "CLICKUP_API_TOKEN"),
     "research": ("Research the next companies (Claude)", 24, {"n": 40}, "ANTHROPIC_API_KEY"),
     "ahrefs_fill_traffic": ("Fill website traffic (Ahrefs)", 24, {"limit": 100}, "AHREFS_API_KEY"),
     "ahrefs_serp_snapshot": ("Search results snapshot for tracked keywords (Ahrefs)", 168, {}, "AHREFS_API_KEY"),
@@ -129,6 +132,10 @@ def _run_job(s, job: str, actor: str, kwargs: dict) -> None:
     if job == "asic_register":
         from .asic import refresh
         refresh(Store(s, actor=actor))
+        return
+    if job == "clickup_sync":
+        from .clickup import sync_clickup
+        sync_clickup(Store(s, actor=actor))
         return
     if job == "contacts":
         from .contacts import find_contacts

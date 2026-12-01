@@ -64,12 +64,17 @@ src/ecosystem/
                  licence number → metrics idr_complaints_12m and per product (sacc, personal_loans, bnpl,
                  debt_management, lines_of_credit) for the two latest half-years. Scoring uses idr_complaints_12m for
                  size and, with no loan sizes yet, the product mix as the Australian price/volume fit
-  clickup.py     the team's ClickUp sales pipeline (CSV export, map column format; Admin → Imports, stored as
-                 clickup_<lenders|supply>_<stamp>.csv). Stage → our_relationship (source "clickup"): active→live,
-                 negotiate→contracting, 1st contact→in_talks, outreach→outreach (contacted, no reply), lead→prospect,
-                 inactive→paused, disengaged→parked; furthest stage wins across cards. Matches by map id, website, then
-                 exact name; unmatched cards become new orgs (AU when .au). Contact → person (source ClickUp), comments →
-                 pipeline_notes. Anything with a stage leaves the cold lists, research targets and contacts
+  clickup.py     the team's ClickUp sales pipeline: daily API sync (schedule "clickup_sync", first in the run order,
+                 needs CLICKUP_API_TOKEN; list CLICKUP_LIST_IDS, default the "CLE Prospecting Pipeline" list; closed tasks and
+                 subtasks included, since 'active' is a closed status) or a CSV export (Admin → Imports, stored as
+                 clickup_<lenders|supply>_<stamp>.csv); both go through apply_cards(). Stage → our_relationship (source
+                 "clickup"): active→live, negotiate→contracting, 1st contact→in_talks, outreach→outreach (contacted, no
+                 reply), lead→prospect, inactive→paused, disengaged→parked; furthest stage wins across cards. Matches by
+                 ClickUp task id, map id, website, then exact name; unmatched cards become new orgs (AU when .au), typed
+                 from COMPANY TYPE (new orgs only). Contact → person, comments → pipeline_notes. The sync rewrites only cards
+                 whose date_updated changed; a by-hand relationship edit stands until the card moves; a card gone from
+                 ClickUp opens a manual_check card. Anything with a stage leaves the cold lists, research and contacts
+  sources/clickup.py  read-only ClickUp API v2 client (list tasks, comments), spaced under 100 calls/minute
   enrich.py      fill_traffic (Ahrefs metrics → accepted measurement claims + material-change review items),
                  serp_snapshot (tracked keywords → page entities with page traffic; unknown sites → new_entrant)
   research.py    research pass with Claude (web_search/web_fetch + strict record_findings tool). Findings must cite
@@ -185,6 +190,7 @@ python -m ecosystem research --n 20   # needs ANTHROPIC_API_KEY; findings go to 
 python -m ecosystem budget-set anthropic 300
 python -m ecosystem hunter-account    # free
 python -m ecosystem contacts --limit 5   # or --org <id>
+python -m ecosystem clickup-sync      # needs CLICKUP_API_TOKEN; free
 SECRET_KEY=dev uvicorn ecosystem.web:app --reload   # http://localhost:8000
 pytest                                # needs TEST_DATABASE_URL; the schema is rebuilt there
 ```
@@ -199,7 +205,7 @@ migrations, `bootstrap-admin` (creates the first admin from `ADMIN_USERNAME` / `
 users), then uvicorn. Health check `/healthz`. The file also declares the `/data` volume: never drop it from the file,
 or a plan will detach the volume. Change it with `railway config plan` (review it) then `railway config apply`.
 
-Variables: `ANTHROPIC_API_KEY`, `AHREFS_API_KEY`, `HUNTER_API_KEY` (set by the owner in Railway; never in chat or git), optional `RESEARCH_MODEL` (first pass on new companies, default claude-sonnet-5-5), `FOLLOWUP_MODEL` (questions sent back for research, default claude-opus-5-5), `ASSISTANT_MODEL` (the manager, default claude-opus-5-5), `DATABASE_URL` (from the Railway Postgres), `SECRET_KEY` (long random), `ECOSYSTEM_ENV=production` (secure cookies, HSTS, refuses to start without `SECRET_KEY`), `ECOSYSTEM_DATA_DIR=/data` with a **Railway volume mounted at /data** so uploaded spreadsheets and reference CSVs survive deploys. Postgres backups (Railway Pro, since 18 Nov 2026): daily at 16:37 UTC kept 6 days, weekly on Saturdays kept about 4 weeks, plus a manual backup from 18 Nov kept indefinitely. Point-in-time recovery is available; restore to a separate service (`railway postgres pitr restore ... --new-service-name`) and check it before switching, never in place without the owner's go-ahead. Upload the files under Admin → Imports. Uploading runs the import, the sweeps and a re-score. Uploads are recognised by their contents (`importers.detect_kind`), not their names, and stored under the names the importer expects. Order matters (targets → traffic → owner groups → seeds): if a file arrives after ones that should come later and nobody has made decisions or edits yet, the upload re-imports everything in order automatically; otherwise it warns. "Reset and re-import" on the same page does it by hand: which clears imported data (keeping users, weights and the audit log) and re-imports the files on the volume in the right order.
+Variables: `ANTHROPIC_API_KEY`, `AHREFS_API_KEY`, `HUNTER_API_KEY`, `CLICKUP_API_TOKEN` (set by the owner in Railway; never in chat or git), optional `CLICKUP_LIST_IDS`, optional `RESEARCH_MODEL` (first pass on new companies, default claude-sonnet-5-5), `FOLLOWUP_MODEL` (questions sent back for research, default claude-opus-5-5), `ASSISTANT_MODEL` (the manager, default claude-opus-5-5), `DATABASE_URL` (from the Railway Postgres), `SECRET_KEY` (long random), `ECOSYSTEM_ENV=production` (secure cookies, HSTS, refuses to start without `SECRET_KEY`), `ECOSYSTEM_DATA_DIR=/data` with a **Railway volume mounted at /data** so uploaded spreadsheets and reference CSVs survive deploys. Postgres backups (Railway Pro, since 18 Nov 2026): daily at 16:37 UTC kept 6 days, weekly on Saturdays kept about 4 weeks, plus a manual backup from 18 Nov kept indefinitely. Point-in-time recovery is available; restore to a separate service (`railway postgres pitr restore ... --new-service-name`) and check it before switching, never in place without the owner's go-ahead. Upload the files under Admin → Imports. Uploading runs the import, the sweeps and a re-score. Uploads are recognised by their contents (`importers.detect_kind`), not their names, and stored under the names the importer expects. Order matters (targets → traffic → owner groups → seeds): if a file arrives after ones that should come later and nobody has made decisions or edits yet, the upload re-imports everything in order automatically; otherwise it warns. "Reset and re-import" on the same page does it by hand: which clears imported data (keeping users, weights and the audit log) and re-imports the files on the volume in the right order.
 
 Railway project "Prsopecting Tool": service `USA-Prospecting` (deploys this repo on push), `Postgres` (private only, no public address), volume at /data. Live URL https://usa-prospecting-production.up.railway.app. The service deploys branch `claude/new-session-hw682s` (pinned in `.railway/railway.py`; change it there when the work merges to `main`). Migrated from the deprecated `railway.json` on 2026-11-13.
 

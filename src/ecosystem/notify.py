@@ -19,7 +19,7 @@ JOB_LABELS = {"research": "Research", "ahrefs_fill_traffic": "Ahrefs traffic", "
               "upkeep": "Upkeep", "assistant": "Assistant",
               "research_compare": "Model test", "contacts": "Contacts",
               "asic_register": "ASIC register", "research_au": "Australian research",
-              "ahrefs_serp_snapshot_au": "Australian search snapshot"}
+              "ahrefs_serp_snapshot_au": "Australian search snapshot", "clickup_sync": "ClickUp sync"}
 
 
 def add(s, category: str, level: str, title: str, body: str | None = None, link: str | None = None,

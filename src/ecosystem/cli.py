@@ -112,6 +112,7 @@ def main(argv=None) -> int:
     sub.add_parser("ahrefs-plan", help="show the Ahrefs plan, limits and usage (free)")
     sub.add_parser("hunter-account", help="show the Hunter plan and credits used (free)")
     sub.add_parser("asic-refresh", help="fetch this month's ASIC credit licence register (free) and import it")
+    sub.add_parser("clickup-sync", help="read the team's ClickUp pipeline and update relationships (free)")
     ct = sub.add_parser("contacts", help="find decision-makers' work emails with Hunter for the best prospects")
     ct.add_argument("--limit", type=int, default=10)
     ct.add_argument("--org", type=int, action="append", help="look up these organisation ids only")
@@ -183,6 +184,9 @@ def main(argv=None) -> int:
         elif a.cmd == "hunter-account":
             from .sources.hunter import HunterClient
             print(json.dumps(HunterClient(s).account(), indent=2, default=str))
+        elif a.cmd == "clickup-sync":
+            from .clickup import sync_clickup
+            print(sync_clickup(store))
         elif a.cmd == "contacts":
             from .contacts import find_contacts
             print(find_contacts(store, limit=a.limit, org_ids=a.org))
