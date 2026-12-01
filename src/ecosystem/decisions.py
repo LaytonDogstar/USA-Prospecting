@@ -6,6 +6,7 @@ person can apply in bulk with confidence (e.g. two records sharing a website and
 judgement is suggested but never part of a bulk apply. Applying is always a person's click: nothing here runs
 by itself.
 """
+import re
 from datetime import datetime, timezone
 
 from sqlalchemy import select, text
@@ -15,6 +16,17 @@ from .normalise import contains_name, name_similarity, norm_name
 from .store import Store
 
 NON_LENDER_CATEGORIES = {"fintech_app", "bank_or_credit_union", "not_a_lender"}
+# Banks are never buyers. One with small-loan, cash-advance or consolidation programmes on its charter is profiled as a
+# sponsor bank; one with only cards, payments, deposits or its own lending is screened out; one where nothing could be
+# confirmed waits for a person (no more paid research on banks).
+BANK_NAME = re.compile(r"\b(bank|bancorp|bancshares|bankshares|banking|credit union|national association|n\.a\.)(\b|$)", re.I)
+
+
+def is_bank(s, it: m.ReviewItem) -> bool:
+    if it.payload.get("lender_category") in ("bank_or_credit_union", "sponsor_bank"):
+        return True
+    org = s.get(m.Organisation, it.entity_ids[0]) if it.entity_ids else None
+    return bool(org and BANK_NAME.search(f"{org.display_name} {org.legal_name or ''}"))
 LENDER_CATEGORIES = {"tribal", "state_licensed", "bank_partner", "cab_cso", "servicer", "debt_relief",  # buyers
                      # Australia
                      "small_amount", "medium_amount", "personal_loans", "consumer_lease", "bnpl", "wage_advance",
@@ -106,6 +118,11 @@ def suggest(store: Store, it: m.ReviewItem, summ: dict) -> dict | None:
         cat = it.payload.get("lender_category")
         facts = sum(it.payload.get("counts", {}).values())
         cited_answers = sum(1 for a in it.payload.get("answers") or [] if a.get("cited"))
+        if facts == 0 and is_bank(store.s, it):
+            return {"action": "screen", "label": "Screen out (bank, nothing confirmed)",
+                    "why": "a bank where research could confirm no small-loan, cash-advance or consolidation programmes "
+                           "on its charter; banks get no more paid research, so a reviewer checks it by hand",
+                    "safe": False}
         if facts == 0:  # nothing verified (often a failed search): never screen out on that
             return {"action": "reject", "label": "Reject: no evidence found",
                     "why": "the research found no cited facts, so it says nothing either way; rejecting it lets the "
@@ -113,6 +130,11 @@ def suggest(store: Store, it: m.ReviewItem, summ: dict) -> dict | None:
                            + (f" (but it has {cited_answers} cited answer{'s' if cited_answers != 1 else ''}: "
                               "read them first)" if cited_answers else ""),
                     "safe": not cited_answers}
+        if cat == "sponsor_bank":
+            return {"action": "approve", "label": "Accept: sponsor bank",
+                    "why": f"a sponsor bank (programmes run by others on its charter): profiled, never a buyer; "
+                           f"{facts} cited fact{'s' if facts != 1 else ''}",
+                    "safe": facts >= 2 and not it.payload.get("rejected_uncited")}
         if cat in NON_LENDER_CATEGORIES or (it.payload.get("is_us_consumer_lender") is False
                                             and cat not in LENDER_CATEGORIES and cat != "unclear"):
             return {"action": "screen", "label": "Accept and screen out",

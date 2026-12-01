@@ -69,6 +69,12 @@ What the decisions mean:
   settlement and credit-counselling companies are buyers for us (they buy declined-loan traffic on offer walls), so
   accept them, never screen them out; reject when
   the facts look wrong or belong to a different company.
+- Banks are never buyers. A bank is a sponsor bank when at least one named fintech lending partner on its charter
+  lends small-dollar loans (up to about $5,000), cash advances or consolidation loans: accept the facts (it is
+  profiled for introductions and bank-level source approval, never sold to as a buyer). A bank whose rails carry only
+  cards, merchant services, payments, deposits or BaaS for non-lenders, or only its own lending: screen out and name
+  the rail type in the reason. If the card confirms neither, answer "unsure" and
+  never ask_research: banks get no more paid research, a reviewer checks them by hand.
 - Other cards (unverified research, cells that need reading, new entrants, material changes): accept when the value
   looks right, reject when it doesn't.
 
@@ -180,6 +186,9 @@ def can_send_back(s, it: m.ReviewItem) -> bool:
     from .research import MAX_REQUESTS_PER_ITEM
     if (it.payload or {}).get("request_for"):
         return False  # a card that is itself an answer isn't sent back again; its parent card is
+    from .decisions import is_bank
+    if it.kind == "research" and is_bank(s, it):
+        return False  # banks get no more paid research: a reviewer checks them by hand
     n = s.scalar(select(func.count()).select_from(m.ResearchRequest).where(m.ResearchRequest.review_item_id == it.id))
     return (n or 0) < MAX_REQUESTS_PER_ITEM
 

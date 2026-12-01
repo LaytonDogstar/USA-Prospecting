@@ -186,3 +186,32 @@ def test_partner_list_lender_qualifies_from_50_and_missing_website_is_asked(stor
                 method="import:v1")
     store.role(nosite.id, "lender_state_licensed", None)
     assert ask_missing_websites(store) == 1 and ask_missing_websites(store) == 0
+
+
+def test_banks_sponsor_profiled_plain_screened_unknown_held_for_a_person(store):
+    from ecosystem.assistant import can_send_back
+    from ecosystem.decisions import decide, suggest
+    sponsor = _prospect(store, "Heron State Bank", "heronbank.example")
+    it = store.review("research", f"research:{sponsor.id}:1", "Research", [sponsor.id],
+                      {"run": 1, "lender_category": "sponsor_bank", "counts": {"description": 2}})
+    s = suggest(store, it, {})
+    assert s["action"] == "approve" and s["safe"] is True and "never a buyer" in s["why"]
+    plain = _prospect(store, "Vole Savings Bank", "volebank.example")
+    it2 = store.review("research", f"research:{plain.id}:1", "Research", [plain.id],
+                       {"run": 1, "lender_category": "bank_or_credit_union", "counts": {"description": 2}})
+    assert suggest(store, it2, {})["action"] == "screen"
+    unknown = _prospect(store, "Lark National Bank", "larkbank.example")
+    it3 = store.review("research", f"research:{unknown.id}:1", "Research", [unknown.id],
+                       {"run": 1, "lender_category": "unclear", "counts": {}})
+    s3 = suggest(store, it3, {})
+    assert s3["action"] == "screen" and s3["safe"] is False  # a person decides
+    assert can_send_back(store.s, it3) is False  # and no paid follow-up research
+    # a sponsor bank's research gives it the role, which is not a lender (buyer) role
+    from ecosystem.scoring import LENDER_ROLES
+    src = store.url_source("https://www.heronbank.example/partners", "site_read")
+    c = store.claim(sponsor.id, "description", "Issues instalment loans for fintech partners", src, confidence="medium",
+                    method="research:test:v1", status="proposed")
+    it.payload = {**it.payload, "run": None}  # claims of "run None" (no job run in this test)
+    decide(store, it, "approve", "sponsor bank")
+    roles = set(store.s.scalars(select(m.OrgRole.role).where(m.OrgRole.organisation_id == sponsor.id)))
+    assert "sponsor_bank" in roles and not roles & set(LENDER_ROLES)

@@ -44,6 +44,7 @@ LENDER_CATEGORIES = {
     "cab_cso": "lender_cab_cso", "servicer": "servicer", "fintech_app": None, "bank_or_credit_union": None,
     "not_a_lender": None, "unclear": None,
     "debt_relief": "debt_relief",  # not a lender, but a buyer of declined-loan traffic (offer walls)
+    "sponsor_bank": "sponsor_bank",  # a bank whose charter carries others' small-loan programmes: profiled, never a buyer
 }
 # Australia: what an ASIC-licensed lender mainly offers (all lending ones keep the lender_au_acl role from the licence)
 AU_LENDER_CATEGORIES = {
@@ -55,6 +56,7 @@ AU_LENDER_CATEGORIES = {
     "wage_advance": "lender_au_acl",      # earned-wage / pay-advance apps
     "car_or_asset_finance": "lender_au_acl",
     "debt_relief": "debt_relief",         # debt management, debt agreements, credit repair, counselling
+    "sponsor_bank": "sponsor_bank",
     "bank_or_credit_union": None,
     "not_a_lender": None,
     "unclear": None,
@@ -100,7 +102,11 @@ Rules:
 - lender_category: tribal (tribally owned lender), state_licensed (licensed by the states it lends in),
   bank_partner (loans originated by a partner bank), cab_cso (Texas/Ohio credit access business), servicer (services
   loans for others), fintech_app (cash-advance or banking app, not a lender of instalment/payday loans),
-  bank_or_credit_union, debt_relief (debt settlement, debt relief or consolidation programmes, credit counselling:
+  sponsor_bank (a bank whose charter carries other companies' lending programmes, with at least one
+  named fintech partner lending small-dollar loans up to about $5,000, cash advances or consolidation loans: name
+  each partner, its product and loan range in the description, citing the bank's partner page or the fintech's
+  "loans are issued by" footer),
+  bank_or_credit_union (a bank or credit union with only cards, payments, deposits or its own lending), debt_relief (debt settlement, debt relief or consolidation programmes, credit counselling:
   not a lender, but it buys traffic from people declined for loans), not_a_lender (investor, debt buyer,
   marketplace, collector), or unclear.
 - When you have finished, call record_findings exactly once. If you found nothing reliable, call it with an empty
@@ -118,14 +124,23 @@ AFCA determinations, Moneysmart, ASX announcements for listed groups, courts and
     """- lender_category: tribal (tribally owned lender), state_licensed (licensed by the states it lends in),
   bank_partner (loans originated by a partner bank), cab_cso (Texas/Ohio credit access business), servicer (services
   loans for others), fintech_app (cash-advance or banking app, not a lender of instalment/payday loans),
-  bank_or_credit_union, debt_relief (debt settlement, debt relief or consolidation programmes, credit counselling:
+  sponsor_bank (a bank whose charter carries other companies' lending programmes, with at least one
+  named fintech partner lending small-dollar loans up to about $5,000, cash advances or consolidation loans: name
+  each partner, its product and loan range in the description, citing the bank's partner page or the fintech's
+  "loans are issued by" footer),
+  bank_or_credit_union (a bank or credit union with only cards, payments, deposits or its own lending), debt_relief (debt settlement, debt relief or consolidation programmes, credit counselling:
   not a lender, but it buys traffic from people declined for loans), not_a_lender (investor, debt buyer,
   marketplace, collector), or unclear.""",
     """- lender_category (what it mainly offers consumers): small_amount (small amount credit contracts, up to $2,000),
   medium_amount (medium amount credit contracts, $2,001-$5,000), personal_loans (unsecured personal loans above
   $5,000 or lines of credit), consumer_lease (rent-to-own / consumer leases), bnpl (buy now pay later), wage_advance
   (pay-advance apps), car_or_asset_finance, debt_relief (debt management, debt agreements, credit repair,
-  counselling), bank_or_credit_union, not_a_lender (investor, debt buyer, collector, broker, marketplace), or unclear.
+  counselling), sponsor_bank (a bank whose charter carries other companies' lending programmes, with at least one
+  named fintech partner lending small-dollar loans up to about $5,000, cash advances or consolidation loans: name
+  each partner, its product and loan range in the description, citing the bank's partner page or the fintech's
+  "loans are issued by" footer),
+  bank_or_credit_union (a bank or credit union with only cards, payments, deposits or its own lending),
+  not_a_lender (investor, debt buyer, collector, broker, marketplace), or unclear.
 - Australia has no state lending licences: report where it lends only if it says it excludes some states.
 - Loan amounts in Australian dollars, as stated.
 - is_us_consumer_lender: answer true when it lends to (or provides debt help for) Australian consumers; the field
@@ -721,8 +736,8 @@ def apply_research(store: Store, item: m.ReviewItem) -> int:
             for flag in p.compliance_flags(val) or ["other"]:
                 store.compliance_flag(org.id, flag, val, c)
     cat = item.payload.get("lender_category")
-    if cat == "debt_relief" and "debt_relief" not in roles and claims:  # a buyer even without a lender-type fact
-        store.role(org.id, "debt_relief", next((c for c in claims if c.attribute == "description"), claims[0]))
+    if cat in ("debt_relief", "sponsor_bank") and cat not in roles and claims:  # even without a lender-type fact
+        store.role(org.id, cat, next((c for c in claims if c.attribute == "description"), claims[0]))
     if org.market == "AU" and cat in AU_LENDER_CATEGORIES and cat != "unclear" and claims:
         # what it mainly offers drives the Australian type fit (all ASIC credit providers share one role)
         basis = next((c for c in claims if c.attribute == "lender_type_text"), claims[0])

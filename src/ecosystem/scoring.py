@@ -124,7 +124,8 @@ class _Facts:
 
 
 AU_TYPE_FIT = {"small_amount": 100, "medium_amount": 90, "personal_loans": 70, "consumer_lease": 60, "wage_advance": 55,
-               "bnpl": 50, "debt_relief": 45, "car_or_asset_finance": 20, "bank_or_credit_union": 10, "not_a_lender": 0}
+               "bnpl": 50, "debt_relief": 45, "car_or_asset_finance": 20, "bank_or_credit_union": 10,
+               "sponsor_bank": 0, "not_a_lender": 0}
 
 
 def text_current(attrs):
