@@ -10,7 +10,8 @@ from . import models as m
 from .normalise import core_name, compact, contains_name, domain_stem, is_generic, name_similarity
 from .store import Store
 
-LIVE_LIKE = ("live", "paused", "contracting", "in_talks", "former")
+LIVE_LIKE = ("live", "paused", "contracting", "in_talks", "former", "outreach", "prospect")
+WORKED_ONLY = ("outreach", "prospect")  # being contacted: only exact name / website lookalikes are raised
 
 
 def _all_keys(store: Store, ids: set[int] | None = None) -> dict[int, dict]:
@@ -113,6 +114,8 @@ def possible_match_sweep(store: Store, only: set[int] | None = None) -> dict:
                 continue  # itself, or the group/tribe it already sits under
             strength = "strong" if any(r.startswith(("same domain", "same name/brand")) for r in reasons) else \
                 "medium" if any(r.startswith("same name apart") for r in reasons) else "weak"
+            if ours_row.status in WORKED_ONLY and strength != "strong":
+                continue
             if other.market != rel_org.market:
                 if strength != "strong":
                     continue  # across markets only an exact name or website counts (lookalike names are common)

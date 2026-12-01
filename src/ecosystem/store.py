@@ -299,7 +299,7 @@ class Store:
             self.s.add(r)
         else:
             before = _row(r)
-            r.role, r.status, r.needs_confirmation, r.updated_by = role, status, needs_confirmation, self.actor
+            r.role, r.status, r.source, r.needs_confirmation, r.updated_by = role, status, source, needs_confirmation, self.actor
             if notes:
                 r.notes = notes if not r.notes or notes in r.notes else f"{r.notes}\n{notes}"
             if owner:

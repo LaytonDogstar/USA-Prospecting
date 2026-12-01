@@ -7,7 +7,7 @@
 {%- endmacro %}
 
 {% macro our_chip(status, needs_confirmation=False) -%}
-{% if status %}<span class="chip {{ 'good' if status in ('live','contracting') else 'info' if status in ('in_talks','paused') else '' }}">{{ status | replace('_', ' ') }}{% if needs_confirmation %} ?{% endif %}</span>{% endif %}
+{% if status %}<span class="chip {{ 'good' if status in ('live','contracting') else 'info' if status in ('in_talks','paused','outreach') else '' }}">{{ status | replace('_', ' ') }}{% if needs_confirmation %} ?{% endif %}</span>{% endif %}
 {%- endmacro %}
 
 {% macro compliance_chip(value, flags=0) -%}

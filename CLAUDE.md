@@ -64,6 +64,12 @@ src/ecosystem/
                  licence number → metrics idr_complaints_12m and per product (sacc, personal_loans, bnpl,
                  debt_management, lines_of_credit) for the two latest half-years. Scoring uses idr_complaints_12m for
                  size and, with no loan sizes yet, the product mix as the Australian price/volume fit
+  clickup.py     the team's ClickUp sales pipeline (CSV export, map column format; Admin → Imports, stored as
+                 clickup_<lenders|supply>_<stamp>.csv). Stage → our_relationship (source "clickup"): active→live,
+                 negotiate→contracting, 1st contact→in_talks, outreach→outreach (contacted, no reply), lead→prospect,
+                 inactive→paused, disengaged→parked; furthest stage wins across cards. Matches by map id, website, then
+                 exact name; unmatched cards become new orgs (AU when .au). Contact → person (source ClickUp), comments →
+                 pipeline_notes. Anything with a stage leaves the cold lists, research targets and contacts
   enrich.py      fill_traffic (Ahrefs metrics → accepted measurement claims + material-change review items),
                  serp_snapshot (tracked keywords → page entities with page traffic; unknown sites → new_entrant)
   research.py    research pass with Claude (web_search/web_fetch + strict record_findings tool). Findings must cite

@@ -201,7 +201,7 @@ def build_graph(db, f: dict | None = None, expand: set[int] | None = None) -> di
                 math.log10(1 + (o["organic"] or 0)) / math.log10(1 + top_o))
         return round(18 + 42 * s, 1)
 
-    rank = {"live": 0, "contracting": 1, "in_talks": 2, "paused": 3, "former": 4, "prospect": 5, "parked": 6, "dropped": 7}
+    rank = {"live": 0, "contracting": 1, "in_talks": 2, "outreach": 3, "paused": 4, "former": 5, "prospect": 6, "parked": 7, "dropped": 8}
 
     nodes = {}
     for i in visible:

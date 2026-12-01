@@ -12,7 +12,7 @@ ROLE_LABELS = {
     "content_affiliate": "Content affiliate", "sponsored_publisher_agency": "Sponsored publisher / agency",
     "affiliate_cpa_network": "Affiliate / CPA network", "paid_media_platform": "Paid media",
     "fintech_decline_source": "Fintech / decline source", "debt_relief": "Debt relief (offer-wall buyer)",
-    "lender_au_acl": "Credit provider (ASIC licence)",
+    "lender_au_acl": "Credit provider (ASIC licence)", "sponsor_bank": "Sponsor bank",
 }
 
 BASE = """
@@ -66,7 +66,7 @@ SORTS = {
     "loan": "loan_max DESC NULLS LAST",
 }
 
-OUR_STATUSES = ("live", "paused", "contracting", "in_talks", "former", "prospect", "parked", "dropped")
+from ..models import OUR_STATUSES  # noqa: E402  (one list, defined with the schema)
 
 
 def org_table(db, kind: str, f: dict, limit: int | None = 100, offset: int = 0) -> tuple[list[dict], int]:

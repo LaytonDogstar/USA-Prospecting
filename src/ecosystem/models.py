@@ -35,6 +35,7 @@ ROLES = (
     "sponsored_publisher_agency", "affiliate_cpa_network", "paid_media_platform", "fintech_decline_source",
     "debt_relief",  # debt relief / settlement / credit counselling: buys declined-loan traffic, e.g. on offer walls
     "lender_au_acl",  # Australia: holds an ASIC credit licence authorising it to provide credit (or consumer leases)
+    "sponsor_bank",   # a bank whose charter carries other companies' lending programmes (never a lead buyer itself)
 )
 EDGE_TYPES = (
     "owns", "operates", "same_owner_as", "sells_leads_to", "buys_leads_from", "lists_offer_of",
@@ -48,8 +49,9 @@ SOURCE_TYPES = (
 CONFIDENCE = ("high", "medium", "low")
 CLAIM_STATUSES = ("proposed", "accepted", "rejected", "superseded")
 OUR_ROLES = ("buyer", "supplier", "both", "network")
-OUR_STATUSES = ("live", "paused", "contracting", "in_talks", "former", "prospect", "parked", "dropped")
-OUR_SOURCES = ("internal_db", "csv", "manual", "seed")
+# outreach = the team has contacted them, no reply yet (ClickUp "outreach"); every status holds them back from cold lists
+OUR_STATUSES = ("live", "paused", "contracting", "in_talks", "outreach", "former", "prospect", "parked", "dropped")
+OUR_SOURCES = ("internal_db", "csv", "manual", "seed", "clickup")
 COMPLIANCE_FLAG_TYPES = (
     "cfpb_action", "ftc_action", "state_ag", "state_licence_alert", "rent_a_tribe_litigation", "class_action",
     "asic_licence", "other",

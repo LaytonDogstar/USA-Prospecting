@@ -49,6 +49,9 @@ def import_all(store: Store, raw: Path | None = None, ref: Path | None = None) -
     from .asic import import_asic_licences
     for path in sorted(raw.glob("credit_lic_*.csv")):  # Australia: ASIC credit licence register
         out[path.name] = import_asic_licences(store, path)
+    from .clickup import import_clickup
+    for path in sorted(ref.glob("clickup_*.csv")):  # the team's sales pipeline: last, so it sets the relationships
+        out[path.name] = import_clickup(store, path)
     out["name_dedup_suggestions"] = name_dedup_suggestions(store)
     out["shared_key_suggestions"] = shared_key_suggestions(store)
     out["possible_match_sweep"] = possible_match_sweep(store)

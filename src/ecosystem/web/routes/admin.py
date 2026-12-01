@@ -25,6 +25,7 @@ UPLOAD_RULES = [  # (filename pattern, folder)
     (re.compile(r"^owner_groups\.csv$"), REFERENCE_DIR),
     (re.compile(r"^our_relationships_seed(_au)?\.csv$"), REFERENCE_DIR),
     (re.compile(r"^credit_lic_.+\.csv$"), RAW_DIR),
+    (re.compile(r"^clickup_.+\.csv$"), REFERENCE_DIR),
 ]
 COMPONENT_HELP = {
     "lead_buying": "Lead-buying strength index (partner lists, traffic, disclosures, affiliate programme, hiring)",
@@ -222,7 +223,8 @@ async def imports_upload(request: Request, upload: UploadFile = File(...), db: S
               "traffic_options": raw / f"CLE_traffic_options_{stamp}.xlsx",
               "owner_groups": ref / "owner_groups.csv",
               "relationship_seed": ref / "our_relationships_seed.csv",
-              "asic_credit_licence": raw / f"credit_lic_{stamp}.csv"}[kind]
+              "asic_credit_licence": raw / f"credit_lic_{stamp}.csv",
+              "clickup_pipeline": ref / f"clickup_{_clickup_kind(tmp_path)}_{stamp}.csv"}[kind]
     if kind == "relationship_seed":
         from ...importers import seed_market
         if seed_market(tmp_path) == "AU":  # Australia's partners: kept beside the US file, never over it
@@ -255,12 +257,17 @@ async def imports_upload(request: Request, upload: UploadFile = File(...), db: S
                     "was imported on top. Use 'Reset and re-import' if the results look wrong.")
     st.audit("import.upload", "import_file", None, None,
              {"file": original, "saved_as": target.name, "kind": kind, "result": {k: str(v)[:200] for k, v in out.items()}})
-    missing = [k for k in IMPORT_ORDER if k != "asic_credit_licence"  # optional: Australia, fetched monthly anyway
+    missing = [k for k in IMPORT_ORDER if k not in ("asic_credit_licence", "clickup_pipeline")  # optional: Australia, fetched monthly anyway
                and not db.scalar(select(m.ImportFile.id).where(m.ImportFile.kind == k).limit(1))]
     if missing:
         msg += " Still to upload: " + ", ".join(k.replace("_", " ") for k in missing) + "."
     flash(request, msg)
     return RedirectResponse("/admin/imports", status_code=303)
+
+
+def _clickup_kind(path: Path) -> str:
+    head = path.read_text(encoding="utf-8-sig", errors="ignore").splitlines()[0].lower()
+    return "supply" if "supply value" in head else "lenders"
 
 
 def sha256_of(path: Path) -> str:
