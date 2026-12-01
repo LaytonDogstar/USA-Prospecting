@@ -109,7 +109,8 @@ def org_page(org_id: int, request: Request, db: Session = Depends(get_db), user=
                   profile=profile, other_facts=other_facts, brands=brands, domains=domains, declared=declared, aliases=aliases,
                   roles=roles, role_labels=ROLE_LABELS, states=states, metrics=metrics, metric_labels=METRIC_LABELS,
                   edges_out=edges_out, edges_in=edges_in, children=children, merged_from=merged_from, scores=scores,
-                  score_history=score_history, flags=flags, cstatus=cstatus, chistory=chistory, people=people,
+                  score_history=score_history, flags=flags, correction_attrs=CORRECTION_ATTRS,
+                  flag_types=m.COMPLIANCE_FLAG_TYPES, cstatus=cstatus, chistory=chistory, people=people,
                   ours=ours, ours_history=ours_history, reviews=reviews, timeline=timeline,
                   our_roles=m.OUR_ROLES, our_statuses=m.OUR_STATUSES, person_roles=m.PERSON_ROLE_CATEGORIES)
 
@@ -193,6 +194,71 @@ def set_relationship(org_id: int, request: Request, role: str = Form(...), statu
                             notes=notes.strip() or None, needs_confirmation=bool(needs_confirmation))
     flash(request, "Relationship saved.")
     return RedirectResponse(f"/org/{org.id}#relationship", status_code=303)
+
+
+CORRECTION_ATTRS = [("description", "Description"), ("legal_entity", "Legal entity (name and what it does)"),
+                    ("licence", "Licence"), ("funding_partner", "Funded by (e.g. Texas CSO lender)"),
+                    ("products", "Products"), ("loan_range_text", "Loan sizes (e.g. up to $2,000)"),
+                    ("related_group", "Related group (shared owners)"), ("note", "Note")]
+US_STATES = {"AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "DC", "FL", "GA", "HI", "ID", "IL", "IN", "IA", "KS", "KY",
+             "LA", "ME", "MD", "MA", "MI", "MN", "MS", "MO", "MT", "NE", "NV", "NH", "NJ", "NM", "NY", "NC", "ND", "OH",
+             "OK", "OR", "PA", "RI", "SC", "SD", "TN", "TX", "UT", "VT", "VA", "WA", "WV", "WI", "WY"}
+
+
+@router.post("/org/{org_id}/correction")
+def add_correction(org_id: int, request: Request, kind: str = Form(...), value: str = Form(...),
+                   source_note: str = Form(...), source_url: str = Form(""), attribute: str = Form("note"),
+                   flag_type: str = Form("other"), db: Session = Depends(get_db), user=Depends(admin_user)):
+    """A checked correction: an accepted fact with a manual source (a reviewer's profile, a licence page), never a guess."""
+    from ... import parsing as p
+    org = _org_or_404(db, org_id, request)
+    value, source_note, source_url = value.strip(), source_note.strip(), source_url.strip()
+    if not value or not source_note or (source_url and not source_url.startswith(("https://", "http://"))):
+        raise HTTPException(400, "Give a value and a source")
+    st = store_for(db, user)
+    src = m.Source(source_type="manual", url=source_url or None, title=source_note[:300],
+                   retrieved_at=datetime.now(timezone.utc))
+    db.add(src)
+    db.flush()
+
+    def fact(attr, val):
+        return st.claim(org.id, attr, val, src, confidence="high", method="manual:correction:v1")
+    if kind in ("state_add", "state_remove"):
+        code = value.upper()
+        if code not in US_STATES or org.market != "US":
+            raise HTTPException(400, "Use a US state's two-letter code")
+        if kind == "state_add":
+            st.state(org.id, code, "licensed", fact("state_licensed", code))
+            for es in db.scalars(select(m.EntityState).where(m.EntityState.entity_id == org.id,
+                                                            m.EntityState.state == code, m.EntityState.basis == "excluded")):
+                db.delete(es)
+            done = f"Added {code} (licensed)."
+        else:
+            for es in db.scalars(select(m.EntityState).where(m.EntityState.entity_id == org.id, m.EntityState.state == code,
+                                                            m.EntityState.basis.in_(("licensed", "lends")))):
+                db.delete(es)
+            st.state(org.id, code, "excluded", fact("state_not_available", code))
+            done = f"{code} marked not available."
+    elif kind == "compliance_flag":
+        if flag_type not in m.COMPLIANCE_FLAG_TYPES:
+            raise HTTPException(400, "Unknown flag")
+        st.compliance_flag(org.id, flag_type, value[:500], fact("compliance_note", value[:2000]))
+        done = "Compliance flag added."
+    elif kind == "fact" and attribute in dict(CORRECTION_ATTRS):
+        fact(attribute, value[:4000])
+        if attribute == "loan_range_text":
+            lo, hi = p.loan_range(value)
+            for r in db.scalars(select(m.OrgRole).where(m.OrgRole.organisation_id == org.id)):
+                r.loan_min, r.loan_max = lo if lo is not None else r.loan_min, hi if hi is not None else r.loan_max
+        done = "Fact saved."
+    else:
+        raise HTTPException(400, "Unknown correction")
+    db.flush()
+    st.audit("organisation.correct", "organisation", org.id, None,
+             {"kind": kind, "attribute": attribute if kind == "fact" else None, "value": value[:500],
+              "source": source_note, "url": source_url or None})
+    flash(request, done)
+    return RedirectResponse(f"/org/{org.id}#correct", status_code=303)
 
 
 @router.post("/org/{org_id}/compliance")

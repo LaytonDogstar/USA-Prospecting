@@ -485,3 +485,29 @@ def test_research_tab_renders_not_a_lender_cards_in_both_markets(web, session):
     web.post("/market", data={"market": "AU", "back": "/", "csrf": csrf(web)})
     r = web.get("/review?kind=research")
     assert r.status_code == 200 and "not a consumer lender in Australia" in r.text
+
+
+def test_admin_corrects_a_record_with_sources(web, session):
+    login(web, "boss", "admin-password-1")
+    oid = org_id(session, "Prairie Holdings, LLC")
+    session.add(m.OrgRole(organisation_id=oid, role="lender_state_licensed", claim_ids=[]))
+    session.commit()
+
+    def post(**data):
+        return web.post(f"/org/{oid}/correction", data={"source_note": "Reviewer profile, 30 Nov", "csrf": csrf(web), **data},
+                        follow_redirects=False)
+    assert post(kind="state_add", value="or").status_code == 303
+    assert post(kind="state_add", value="IN").status_code == 303
+    assert post(kind="state_remove", value="IN").status_code == 303
+    assert post(kind="fact", attribute="loan_range_text", value="Loans up to $2,000").status_code == 303
+    assert post(kind="compliance_flag", flag_type="state_licence_alert", value="licence surrendered").status_code == 303
+    assert post(kind="state_add", value="ZZ").status_code == 400
+    session.expire_all()
+    states = {(e.state, e.basis) for e in session.scalars(select(m.EntityState).where(m.EntityState.entity_id == oid))}
+    assert {("OR", "licensed"), ("IN", "excluded")} <= states and ("IN", "licensed") not in states
+    role = session.scalar(select(m.OrgRole).where(m.OrgRole.organisation_id == oid))
+    assert role.loan_max == 2000
+    c = session.scalar(select(m.Claim).where(m.Claim.entity_id == oid, m.Claim.attribute == "loan_range_text",
+                                             m.Claim.method == "manual:correction:v1"))
+    assert c.status == "accepted" and session.get(m.Source, c.source_id).title == "Reviewer profile, 30 Nov"
+    assert "Correct this record" in web.get(f"/org/{oid}").text

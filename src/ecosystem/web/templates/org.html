@@ -83,6 +83,23 @@
       <h3>{{ {'lends': 'Lends in', 'licensed': 'Licensed in', 'excluded': 'Not available in'}[basis] }} ({{ rows | length }})</h3>
       <p>{% for es in rows %}<span class="chip">{{ es.state }}</span>{% endfor %}{{ ev_ids(rows[0].claim_ids) }}</p>
     {% endfor %}
+    {% if admin %}
+    <details id="correct"><summary>Correct this record</summary>
+      <p class="small muted">For facts a person has checked (a reviewer's profile, a licence page). Each one is saved as a
+        fact with its source and kept in the audit trail.</p>
+      <form method="post" action="/org/{{ org.id }}/correction" class="stack">{{ csrf_field(csrf) }}
+        <div class="row"><label>What <select name="kind">
+          <option value="fact">Add a fact</option><option value="state_add">Licensed in a state</option>
+          <option value="state_remove">Not available in a state (remove it)</option>
+          <option value="compliance_flag">Compliance flag</option></select></label>
+          <label>Fact <select name="attribute">{% for a, label in correction_attrs %}<option value="{{ a }}">{{ label }}</option>{% endfor %}</select></label>
+          <label>Flag <select name="flag_type">{% for f in flag_types %}<option>{{ f }}</option>{% endfor %}</select></label></div>
+        <label>Value (a state is its two-letter code) <textarea name="value" required></textarea></label>
+        <div class="row"><label>Source link <input name="source_url" type="url" placeholder="https://"></label>
+          <label>Source (who checked it, where) <input name="source_note" required size="40"></label></div>
+        <button class="primary">Save</button>
+      </form>
+    </details>{% endif %}
   </section>
 
   <section class="panel">

@@ -104,7 +104,8 @@ src/ecosystem/
     views.py     read queries for tables/home (whitelisted SQL fragments, bound params)
     routes/      auth, home, tables (lenders/supply/people + CSV), maps (/map, /map/data JSON, /states,
                  /leverage: owner groups and sources feeding several of our buyers),
-                 entity (page, evidence, source, edits),
+                 entity (page, evidence, source, edits; "Correct this record": checked facts, states added or marked not
+                 available, compliance flags, each an accepted claim with a manual source, method manual:correction:v1),
                  review (inbox + decisions: merge / link / approve / reject), guide (/guide: the working guide,
                  every signed-in user; update it when features change), admin (weights, rescore, users,
                  imports upload, audit)
