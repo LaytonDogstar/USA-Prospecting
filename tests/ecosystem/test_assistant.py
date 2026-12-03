@@ -30,7 +30,7 @@ def _pair(store, kind, a, b, reasons, **extra):
                         {"reasons": reasons, **extra})
 
 
-def test_assistant_applies_safe_and_recommends_the_rest(session):
+def test_assistant_applies_safe_and_recommends_the_rest(session, monkeypatch):
     store = Store(session, actor="assistant")
     a, b = store.new_org("Quill Funding Inc"), store.new_org("Quill Funding")
     legal, brand = store.new_org("Heron Holdings, LLC"), store.new_org("Heron Cash")
@@ -56,6 +56,11 @@ def test_assistant_applies_safe_and_recommends_the_rest(session):
     # unchanged card: not asked again
     again = run_assistant(store, client=fake)
     assert again["recommended"] == 0 and again["unchanged"] == 1 and len(fake.seen) == 1
+    # a rule change (the system prompt) brings a fresh look at every open card, once
+    import ecosystem.assistant as asst
+    monkeypatch.setattr(asst, "SYSTEM", asst.SYSTEM + "\n- A new rule.")
+    assert run_assistant(store, client=fake)["recommended"] == 1 and len(fake.seen) == 2
+    assert run_assistant(store, client=fake)["unchanged"] == 1
 
     r = report(session)
     assert len(r["by_assistant"]) == 1 and r["recommended_open"] == 1 and r["open_total"] == 1

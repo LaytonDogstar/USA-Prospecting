@@ -202,7 +202,8 @@ def to_action(it: m.ReviewItem, choice: str) -> str | None:
 
 
 def _key(card: str) -> str:
-    return hashlib.sha256(card.encode()).hexdigest()[:16]
+    """The card's content and the rules it was judged by: a change to either brings a fresh recommendation."""
+    return hashlib.sha256((SYSTEM + "\n" + card).encode()).hexdigest()[:16]
 
 
 def recommend(store: Store, it: m.ReviewItem, summ: dict, client, run_id: int | None) -> dict | None:
