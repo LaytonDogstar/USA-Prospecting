@@ -239,6 +239,28 @@ def add_correction(org_id: int, request: Request, kind: str = Form(...), value: 
                 db.delete(es)
             st.state(org.id, code, "excluded", fact("state_not_available", code))
             done = f"{code} marked not available."
+    elif kind == "rename":
+        # the name the team uses; the old one stays as an alias so searches and matching still find it
+        if len(value) > 200:
+            raise HTTPException(400, "Name too long")
+        c = fact("display_name", value)
+        st.add_alias(org.id, org.display_name, c.id)
+        st.add_alias(org.id, value, c.id)
+        old, org.display_name = org.display_name, value
+        done = f"Renamed {old} to {value}."
+    elif kind == "same_owner":
+        # shared owners or management, parent not confirmed: an edge both ways, never a merge (works across markets)
+        try:
+            other = db.get(m.Organisation, int(value.lstrip("#")))
+        except ValueError:
+            other = None
+        if other is None or other.id == org.id or other.lifecycle == "merged":
+            raise HTTPException(400, "Give another organisation's record number")
+        require_market(request, other)
+        c = fact("related_group", f"Same owners as #{other.id} {other.display_name} (parent not confirmed)")
+        st.edge(org.id, other.id, "same_owner_as", "inferred", c)
+        st.edge(other.id, org.id, "same_owner_as", "inferred", c)
+        done = f"Linked to #{other.id} {other.display_name} as same owners (not merged)."
     elif kind == "compliance_flag":
         if flag_type not in m.COMPLIANCE_FLAG_TYPES:
             raise HTTPException(400, "Unknown flag")

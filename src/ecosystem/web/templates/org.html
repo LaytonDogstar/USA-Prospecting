@@ -91,10 +91,12 @@
         <div class="row"><label>What <select name="kind">
           <option value="fact">Add a fact</option><option value="state_add">Licensed in a state</option>
           <option value="state_remove">Not available in a state (remove it)</option>
-          <option value="compliance_flag">Compliance flag</option></select></label>
+          <option value="compliance_flag">Compliance flag</option>
+          <option value="rename">Rename (the name the team uses)</option>
+          <option value="same_owner">Same owners as record # (link, never merge)</option></select></label>
           <label>Fact <select name="attribute">{% for a, label in correction_attrs %}<option value="{{ a }}">{{ label }}</option>{% endfor %}</select></label>
           <label>Flag <select name="flag_type">{% for f in flag_types %}<option>{{ f }}</option>{% endfor %}</select></label></div>
-        <label>Value (a state is its two-letter code) <textarea name="value" required></textarea></label>
+        <label>Value (a state: its two-letter code; same owners: the other record's number) <textarea name="value" required></textarea></label>
         <div class="row"><label>Source link <input name="source_url" type="url" placeholder="https://"></label>
           <label>Source (who checked it, where) <input name="source_note" required size="40"></label></div>
         <button class="primary">Save</button>

@@ -511,3 +511,25 @@ def test_admin_corrects_a_record_with_sources(web, session):
                                              m.Claim.method == "manual:correction:v1"))
     assert c.status == "accepted" and session.get(m.Source, c.source_id).title == "Reviewer profile, 30 Nov"
     assert "Correct this record" in web.get(f"/org/{oid}").text
+
+
+def test_admin_renames_and_links_same_owners_without_merging(web, session):
+    login(web, "boss", "admin-password-1")
+    oid = org_id(session, "Prairie Holdings, LLC")
+    other = Store(session, "test", market="AU").new_org("Example Finance Pty Ltd")
+    session.commit()
+
+    def post(**data):
+        return web.post(f"/org/{oid}/correction", data={"source_note": "Company filings, 3 Dec", "csrf": csrf(web), **data},
+                        follow_redirects=False)
+    assert post(kind="rename", value="Prairie Loans").status_code == 303
+    assert post(kind="same_owner", value=f"#{other.id}").status_code == 303
+    assert post(kind="same_owner", value=str(oid)).status_code == 400
+    session.expire_all()
+    org = session.get(m.Organisation, oid)
+    assert org.display_name == "Prairie Loans" and org.lifecycle != "merged"
+    aliases = set(session.scalars(select(m.NameAlias.alias).where(m.NameAlias.entity_id == oid)))
+    assert {"Prairie Holdings, LLC", "Prairie Loans"} <= aliases
+    edges = {(e.from_id, e.to_id) for e in session.scalars(select(m.Relationship).where(m.Relationship.type == "same_owner_as"))}
+    assert {(oid, other.id), (other.id, oid)} <= edges
+    assert session.get(m.Organisation, other.id).lifecycle != "merged"

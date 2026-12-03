@@ -110,7 +110,8 @@ src/ecosystem/
     routes/      auth, home, tables (lenders/supply/people + CSV), maps (/map, /map/data JSON, /states,
                  /leverage: owner groups and sources feeding several of our buyers),
                  entity (page, evidence, source, edits; "Correct this record": checked facts, states added or marked not
-                 available, compliance flags, each an accepted claim with a manual source, method manual:correction:v1),
+                 available, compliance flags, rename (old name kept as an alias), same owners as record # (a two-way
+                 same_owner_as edge, works across markets, never a merge), each an accepted claim with a manual source, method manual:correction:v1),
                  review (inbox + decisions: merge / link / approve / reject), guide (/guide: the working guide,
                  every signed-in user; update it when features change), admin (weights, rescore, users,
                  imports upload, audit)
