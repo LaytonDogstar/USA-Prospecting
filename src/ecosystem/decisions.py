@@ -74,6 +74,11 @@ def suggest(store: Store, it: m.ReviewItem, summ: dict) -> dict | None:
             return None
         if store.org(a.id).id == store.org(b.id).id:
             return {"action": "approve", "label": "Close", "why": "both records were already merged", "safe": True}
+        if store.org(a.id).market != store.org(b.id).market:
+            return {"action": "related", "label": "Related: keep held back",
+                    "why": "the records are in different markets, so they are never merged; if it is the same group, keep "
+                           "it held back (and link the owners on the record page), otherwise 'Not the same company'",
+                    "safe": False}
         richer, poorer = (a, b) if a.facts >= b.facts else (b, a)
         keep = {"action": f"merge:{richer.id}", "label": f"Same: keep {richer.display_name}"}
         same_name = _same_name(a.display_name, b.display_name)

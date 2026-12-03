@@ -37,6 +37,9 @@ def test_au_seed_creates_au_records_beside_us_ones(store, tmp_path, seed_file):
     cross = [i for i in items if us_q.id in i.entity_ids]
     assert len(cross) == 1 and any("other market" in r for r in cross[0].payload["reasons"])
     assert not any("Express" in i.title for i in items)
+    from ecosystem.decisions import suggest, summaries
+    sug = suggest(store, cross[0], summaries(store.s, set(cross[0].entity_ids)))
+    assert sug["action"] == "related" and not sug["safe"]  # never a merge across markets
     # never merged across markets, and no duplicate suggestions across markets
     try:
         decide(store, cross[0], f"merge:{us_q.id}", "test")
