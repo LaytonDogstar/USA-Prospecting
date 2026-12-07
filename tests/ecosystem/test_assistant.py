@@ -81,3 +81,22 @@ def test_without_a_key_it_still_applies_safe_ones(session, monkeypatch):
     store = Store(session, actor="assistant")
     out = run_assistant(store)
     assert out["skipped_recommendations"]
+
+
+def test_a_spent_market_budget_skips_only_that_markets_cards(session):
+    from ecosystem import budget
+    store = Store(session, actor="assistant")
+    budget.set_limit(session, "anthropic", 50, "test", market="US")
+    budget.set_limit(session, "anthropic", 0, "test", market="AU")
+    au = Store(session, actor="assistant", market="AU")
+    a1, a2 = au.new_org("Wattle Holdings Pty Ltd"), au.new_org("Wattle Cash")
+    u1, u2 = store.new_org("Heron Holdings, LLC"), store.new_org("Heron Cash")
+    session.flush()
+    au_card = _pair(store, "possible_match", a1, a2, ["same name/brand 'wattle'"], strength="strong")
+    us_card = _pair(store, "possible_match", u1, u2, ["same name/brand 'heron'"], strength="strong")
+    session.flush()
+    out = run_assistant(store, client=FakeClaude())
+    assert out["budget_skipped"] == {"AU": 1} and out["recommended"] == 1
+    assert "assistant" in us_card.payload and "assistant" not in au_card.payload
+    run = session.scalar(select(m.JobRun).where(m.JobRun.job == "assistant").order_by(m.JobRun.id.desc()))
+    assert run.status == "done"

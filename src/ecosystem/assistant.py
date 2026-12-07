@@ -276,7 +276,8 @@ def run_assistant(store: Store, limit: int = 80, client=None) -> dict:
                                                               m.ReviewItem.kind.in_(RECOMMEND_KINDS))
                                    .order_by(m.ReviewItem.id)))
             summ = summaries(s, {i for it in items for i in it.entity_ids})
-            done = 0
+            done, spent = 0, set()
+            out["budget_skipped"] = {}
             for it in items:
                 if done >= limit:
                     break
@@ -286,10 +287,18 @@ def run_assistant(store: Store, limit: int = 80, client=None) -> dict:
                 if open_request(s, it.id):  # research in progress: wait for the answers
                     out["waiting_on_research"] = out.get("waiting_on_research", 0) + 1
                     continue
+                market = next((o.market for o in (s.get(m.Organisation, i) for i in it.entity_ids) if o is not None),
+                              "US")
+                if market in spent:  # that market's budget is used up: its cards wait, the others go on
+                    out["budget_skipped"][market] = out["budget_skipped"].get(market, 0) + 1
+                    continue
                 try:
                     r = recommend(store, it, summ, client, ctx.run.id)
-                except budget.BudgetExceeded:
-                    raise
+                except budget.BudgetExceeded as e:
+                    spent.add(market)
+                    out["budget_skipped"][market] = out["budget_skipped"].get(market, 0) + 1
+                    ctx.error(f"{m.MARKETS.get(market, market)} cards skipped: {e}"[:300])
+                    continue
                 except Exception as e:  # one card failing doesn't stop the rest
                     out["errors"] += 1
                     ctx.error(f"#{it.id}: {type(e).__name__}: {e}"[:300])
