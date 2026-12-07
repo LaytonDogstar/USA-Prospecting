@@ -600,6 +600,13 @@ def research_batch(store: Store, n: int = 20, client=None, model: str = DEFAULT_
         if org_ids:
             tasks = [(s.get(m.Organisation, i), None) for i in org_ids]
         else:  # questions sent back by the manager or a person come first, then new companies
+            # a card decided after it sent questions back no longer needs the answers: don't pay for them
+            for r in s.scalars(select(m.ResearchRequest).join(
+                    m.ReviewItem, m.ReviewItem.id == m.ResearchRequest.review_item_id).where(
+                    m.ResearchRequest.status == "queued", m.ReviewItem.status != "open")):
+                r.status = "cancelled"
+                out["cancelled_requests"] = out.get("cancelled_requests", 0) + 1
+            s.flush()
             queued = list(s.scalars(select(m.ResearchRequest).join(
                 m.Organisation, m.Organisation.id == m.ResearchRequest.organisation_id).where(
                 m.ResearchRequest.status == "queued", m.Organisation.market == market)

@@ -379,7 +379,7 @@ class ResearchRequest(Base):
     review_item_id: Mapped[int | None] = mapped_column(ForeignKey("review_item.id"))   # the card that asked
     requested_by: Mapped[str] = mapped_column(Text)
     model: Mapped[str | None] = mapped_column(Text)                           # override, e.g. a harder case on Opus
-    status: Mapped[str] = mapped_column(String(12), default="queued")         # queued | running | done | failed
+    status: Mapped[str] = mapped_column(String(12), default="queued")         # queued | running | done | failed | cancelled
     job_run_id: Mapped[int | None] = mapped_column(BigInteger)
     result_item_id: Mapped[int | None] = mapped_column(BigInteger)            # the research card with the answers
     error: Mapped[str | None] = mapped_column(Text)

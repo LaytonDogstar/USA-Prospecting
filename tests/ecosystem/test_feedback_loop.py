@@ -172,3 +172,15 @@ def test_owner_of_a_partner_brand_is_held_back(session):
     session.flush()
     rows = [r for r in org_table(session, "lenders", {}, limit=None)[0] if r["id"] == legal.id]
     assert len(rows) == 1 and rows[0]["pending_match"]  # the card is closed, but it owns a partner's brand
+
+
+def test_questions_for_a_card_decided_meanwhile_are_not_researched(session):
+    store = Store(session, actor="t")
+    legal, brand, it = _match(store)
+    req = ask(store, brand.id, ["Which company is named as the lender?"], review_item=it)
+    it.status = "rejected"  # a person settled it before the research ran
+    session.flush()
+    res = Researcher()
+    rb = research_batch(Store(session, actor="scheduler"), n=1, client=res)
+    assert rb["cancelled_requests"] == 1 and rb["requests"] == 0 and req.status == "cancelled"
+    assert not any("Which company is named" in b for b in res.briefs)
