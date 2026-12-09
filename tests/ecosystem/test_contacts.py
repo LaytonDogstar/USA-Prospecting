@@ -47,9 +47,15 @@ def test_rank_and_pick_drop_generic_and_irrelevant():
     assert rank_title("Software Engineer")[0] == 0
     assert rank_title("Vice President of Technology", "executive")[0] == 0
     assert rank_title("UK Managing Director")[0] == 0
-    assert rank_title("Director of Operations", "executive")[0] == 0
+    # the targeting framework: T1 marketing/growth > T2 VP marketing > T3 operations > T4 COO/CEO
+    order = ["Performance Marketing Manager", "VP Growth", "Lending Operations Manager", "Director of Operations",
+             "VP Operations", "Chief Operating Officer", "CEO"]
+    ranks = [rank_title(t)[0] for t in order]
+    assert all(r > 0 for r in ranks) and ranks == sorted(ranks, reverse=True)
+    assert rank_title("Collections Manager")[0] == 0 and rank_title("Chief Compliance Officer")[0] == 0
+    assert rank_title("Customer Service Director")[0] == 0
     assert rank_title("Vice President")[0] == 0 and rank_title("Senior Vice President", "executive")[0] == 0
-    assert rank_title("Vice President of Marketing")[1] == "growth_cmo"
+    assert rank_title("Vice President of Marketing")[1] == "senior_marketing"
     assert rank_title("President")[1] == "ceo_gm" and rank_title("Store General Manager")[0] == 0
     assert 0 < rank_title("General Manager")[0] < rank_title("Marketing Director")[0]
     assert pick([_email("wren@wrenloans.example", "Wren", "Ops", "Marketing Director")]) == []
@@ -62,7 +68,8 @@ def test_rank_and_pick_drop_generic_and_irrelevant():
         _email("ed.newt@wrenloans.example", "Ed", "Newt", "Lead Acquisition Manager", status="invalid"),
         _email("fi.wasp@wrenloans.example", "Fi", "Wasp", "Growth Lead"),
     ])
-    assert [e["_email"] for e in got] == ["cy.lark@wrenloans.example", "di.moth@wrenloans.example",
+    # tier 1 found, so backups come from tier 1 or 2 only: the CEO (tier 4) is left out
+    assert [e["_email"] for e in got] == ["fi.wasp@wrenloans.example", "cy.lark@wrenloans.example",
                                           "bo.teal@wrenloans.example"]
     assert all(not e["_email"].startswith(("info@", "ann.", "ed.")) for e in got)
 
@@ -136,7 +143,7 @@ def test_people_mode_research_uses_people_prompt(store):
                   usage=NS(input_tokens=10, output_tokens=10, cache_creation_input_tokens=0,
                            cache_read_input_tokens=0, server_tool_use=None))
     research_org(store, org, NS(beta=NS(messages=NS(create=create))), request=req)
-    assert "decision-makers" in seen["system"] and "LinkedIn" in seen["system"]
+    assert "strict" in seen["system"] and "LinkedIn" in seen["system"] and "LeadsCon" in seen["system"]
     enum = seen["tools"][-1]["input_schema"]["properties"]["findings"]["items"]["properties"]["attribute"]["enum"]
     assert enum == ["person"]
 
@@ -215,3 +222,44 @@ def test_banks_sponsor_profiled_plain_screened_unknown_held_for_a_person(store):
     decide(store, it, "approve", "sponsor bank")
     roles = set(store.s.scalars(select(m.OrgRole.role).where(m.OrgRole.organisation_id == sponsor.id)))
     assert "sponsor_bank" in roles and not roles & set(LENDER_ROLES)
+
+
+def test_framework_tiers_verification_and_flags(store):
+    org = _prospect(store)
+    org.kind = "tribe"
+    two = [{"uri": "https://www.wrenloans.example/team"}, {"uri": "https://press.example/wren-names-ceo"}]
+    hunter = FakeHunter({"wrenloans.example": [
+        {**_email("di.moth@wrenloans.example", "Di", "Moth", "Chief Executive Officer"), "sources": two},
+        _email("jo.gull@wrenloans.example", "Jo", "Gull", "President", status="accept_all"),
+        _email("al.bee@gmail.com", "Al", "Bee", "Head of Marketing"),
+    ]})
+    hunter.domain_search = lambda d, limit=10: {"emails": hunter.emails[d], "headcount": "1-10"}
+    out = find_contacts(store, client=hunter)
+    assert out["people"] == 2 and out["sent_to_research"] == 1  # executives only: researchers look for marketing
+    people = {p.name: p for p in store.s.scalars(select(m.Person).where(m.Person.organisation_id == org.id))}
+    assert "Al Bee" not in people  # personal address
+    di, jo = people["Di Moth"], people["Jo Gull"]
+    assert di.target_tier == 4 and di.verification == "verified"   # two websites + deliverable email
+    assert jo.verification == "unverified"                          # one source only
+    for note in ("EXEC FALLBACK", "SMALL OPERATOR", "TRIBAL", "T1 none found", "T3 none found"):
+        assert note in di.contact_notes
+    req = store.s.scalar(select(m.ResearchRequest).where(m.ResearchRequest.organisation_id == org.id))
+    assert any("servicer" in q for q in req.questions)
+    claim = store.s.scalar(select(m.Claim).where(m.Claim.entity_id == org.id, m.Claim.attribute == "contacts_checked"))
+    assert claim.value["best_tier"] == 4
+
+
+def test_ready_to_contact_needs_two_sources_except_team_contacts(store):
+    from ecosystem.contacts import classify
+    from ecosystem.web.views import people_table
+    org = _prospect(store)
+    for name, source in (("Una Kite", "Hunter domain search (https://www.wrenloans.example/team)"),
+                         ("Vic Rook", "Hunter domain search (https://www.wrenloans.example/team, https://news.example/a)"),
+                         ("Wes Hare", "ClickUp (https://app.clickup.com/t/x1)")):
+        store.s.add(m.Person(id=store._entity("person"), organisation_id=org.id, name=name, title="Head of Growth",
+                             email=f"{name.split()[0].lower()}@wrenloans.example", email_status="valid", source=source,
+                             do_not_contact=False))
+    store.s.flush()
+    classify(store, org)
+    ready = {r["name"] for r in people_table(store.s, {"contactable": "1", "market": "US"})}
+    assert ready == {"Vic Rook", "Wes Hare"}

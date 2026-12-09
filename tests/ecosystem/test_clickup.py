@@ -58,7 +58,7 @@ def test_clickup_sets_relationships_people_and_notes(store, tmp_path):
     wombat = store.s.scalar(select(m.Organisation).where(m.Organisation.display_name == "Wombat Loans"))
     assert wombat.market == "AU" and rel["Wombat Loans"].status == "contracting"
     p = store.s.scalar(select(m.Person).where(m.Person.name == "Ada Finch"))
-    assert p.email == "ada@heronlending.example" and p.source.startswith("ClickUp") and p.role_category == "growth_cmo"
+    assert p.email == "ada@heronlending.example" and p.source.startswith("ClickUp") and p.role_category == "senior_marketing"
     notes = store.s.scalar(select(m.Claim).where(m.Claim.attribute == "pipeline_notes"))
     assert "First outreach" in notes.value["value"]
     # anything with a stage is held back from research and contacts targets

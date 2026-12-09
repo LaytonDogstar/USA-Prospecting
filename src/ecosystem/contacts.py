@@ -3,13 +3,20 @@
 For each qualifying organisation (score 60+, not held back as a possible partner, compliance not blocked, not
 screened out, has a website, nobody on record yet, not marked do-not-contact, not looked up in the last 90 days):
 
-1. Hunter domain search (personal addresses only). Keep the best 3 by job title (partnerships / affiliate / lead
-   acquisition / marketing / growth / leadership). Generic inboxes (info@, support@) and anyone without a relevant
-   title are left out. Hunter's verification status is used; an address without one is verified (0.5 credit).
+1. Hunter domain search (personal addresses only). Titles follow the contact targeting framework, in strict tier
+   order: T1 marketing and growth (CMO, head of marketing, growth, performance, partnerships / affiliates / lead
+   acquisition), T2 VP / SVP marketing, growth or partnerships, T3 operations, T4 COO / CEO / GM (executive fallback).
+   One primary plus up to two backups from the same or the next tier. Customer service, collections, HR, IT, legal
+   and compliance, generic inboxes (info@, support@) and personal addresses (Gmail, Yahoo) are left out. Hunter's verification status is used; an address without one is verified (0.5 credit).
    Invalid addresses are never saved.
 2. If nobody relevant is found, the company goes to the researchers ("people" mode) for named decision-makers.
    When those names are approved on the research card they become people without an email, and the next run
    asks Hunter's email finder for each of them.
+
+Each person gets a tier, a verification level (verified: two independent sources and a deliverable email; partial:
+two sources, email catch-all / unknown; unverified: one source, not for outreach) and notes (tiers found empty,
+EXEC FALLBACK, SMALL OPERATOR, tribal servicer check). LinkedIn is never scraped: a LinkedIn URL comes only from
+Hunter or a person entering it by hand.
 
 Every person keeps its source (the Hunter lookup and the public pages Hunter cites) and a lawful-basis note.
 Contacts are never sent anything by this app.
@@ -30,27 +37,42 @@ PER_ORG = 3
 RECHECK_DAYS = 90
 METHOD = "hunter:v1"
 
-# title keyword -> (rank, role category). The highest-ranking match wins.
-TITLE_RULES = [
-    (r"affiliate|partnership|partner (?:manager|development|marketing)|business development|bizdev|\bbd\b", 100,
-     "affiliate_partnerships"),
-    (r"lead (?:gen|generation|acquisition|buying|partnerships|purchasing)|\bleads\b|acquisition|performance|paid (?:media|search)|media buy|digital marketing|demand gen", 90,
-     "acquisition_performance"),
-    (r"\bcmo\b|chief marketing|growth|marketing", 80, "growth_cmo"),
-    (r"\bceo\b|chief executive|founder|(?<!vice )(?<!vice-)\bpresident\b|\bowner\b|managing director", 70, "ceo_gm"),
-    (r"^(?:(?!vice).)*\b(?:general manager|\bgm\b)", 40, "ceo_gm"),  # often a store manager at a large chain
-    (r"\bcoo\b|chief operating|chief revenue|\bcro\b|head of (?:sales|revenue)|vp,? sales|sales director", 60,
-     "ceo_gm"),
-    (r"servicing|origination", 40, "servicer_acquisition"),
+# Kabo's contact targeting framework: tiers in strict order. T1 marketing and growth (preferred), T2 senior marketing
+# leadership, T3 operations, T4 executive fallback. Within a tier the earlier rule ranks higher.
+VP = r"\b(?:vp|svp|evp|vice[- ]president)\b"
+TIER_RULES = [  # (tier, pattern, within-tier rank, role category, label)
+    (2, VP + r".*\b(?:marketing|growth|partnership|affiliate|acquisition)|\b(?:marketing|growth|partnerships?)\b.*" + VP,
+     30, "senior_marketing", "VP Marketing / Growth / Partnerships"),
+    (1, r"\bcmo\b|chief marketing", 60, "growth_cmo", "CMO"),
+    (1, r"head of marketing|marketing (?:director|officer|lead)|director,? (?:of )?marketing", 55, "growth_cmo",
+     "Head of Marketing"),
+    (1, r"growth", 50, "growth_cmo", "Growth Marketing"),
+    (1, r"performance marketing|paid (?:acquisition|media|search|social)|user acquisition|media buy", 45,
+     "acquisition_performance", "Performance Marketing"),
+    (1, r"affiliate|partnership|partner (?:manager|development|marketing)|lead (?:gen|generation|acquisition|buying|"
+        r"purchasing)|\bleads\b|channel partner|business development|bizdev|\bbd\b", 40, "affiliate_partnerships",
+     "Partnerships / Affiliates"),
+    (1, r"customer acquisition|demand gen|digital marketing|acquisition|marketing", 35, "acquisition_performance",
+     "Marketing / Acquisition"),
+    (4, r"\bcoo\b|chief operating", 40, "ceo_gm", "COO"),
+    (3, r"(?:lending|underwriting|funding|loan) operations|operations (?:manager|lead|supervisor)|"
+        r"(?:underwriting|funding) manager", 30, "operations", "Operations Manager"),
+    (3, r"(?:director|head) (?:of )?operations|operations director", 25, "operations", "Head of Operations"),
+    (3, VP + r".*operations|operations.*" + VP, 20, "operations", "VP Operations"),
+    (4, r"\bceo\b|chief executive|founder|(?<!vice )(?<!vice-)\bpresident\b|\bowner\b|managing (?:member|director)|"
+        r"general manager|\bgm\b", 30, "ceo_gm", "CEO / GM"),
 ]
-SENIOR = {"executive": 30, "senior": 15}
-# titles that are never the right first contact, and roles outside the US
+SENIOR = {"executive": 3, "senior": 2}
+# never a primary contact: customer service, collections, HR, IT, legal, compliance, and roles outside the US
 EXCLUDE_TITLE = re.compile(r"technolog|engineer|developer|software|\bit\b|information|data|security|project|product "
                            r"manag|analyst|recruit|talent|human resources|\bhr\b|people|finance|accounting|"
-                           r"controller|treasur|legal|counsel|attorney|risk|collections|customer service|support|store|branch|district|"
-                           r"region(?:al)? manager|operations manager|^(?:senior |executive |assistant )?vice president$|"
-                           r"^(?:senior |executive )?vp$|"
+                           r"controller|treasur|legal|counsel|attorney|complian|risk|collection|customer (?:service|"
+                           r"care|support|experience)|support|store|branch|district|region(?:al)? manager|"
+                           r"^(?:senior |executive |assistant )?vice president$|^(?:senior |executive )?vp$|"
                            r"\b(?:uk|emea|europe|apac|canada|australia|brazil|mexico|india|latam)\b", re.I)
+PERSONAL_MAIL = re.compile(r"@(?:gmail|googlemail|yahoo|ymail|hotmail|outlook|live|msn|aol|icloud|me|proton(?:mail)?)\.",
+                           re.I)
+TIER_NAMES = {1: "T1 Marketing & Growth", 2: "T2 Senior Marketing", 3: "T3 Operations", 4: "T4 Executive"}
 GENERIC_LOCAL = re.compile(r"^(info|support|help|hello|contact|admin|sales|service|customerservice|cs|team|office|"
                            r"marketing|privacy|legal|compliance|jobs|careers|hr|billing|noreply|no-reply)\b", re.I)
 
@@ -88,22 +110,31 @@ LIMIT :limit
 """
 
 
-def rank_title(title: str | None, seniority: str | None = None) -> tuple[int, str]:
+def tier_of(title: str | None, seniority: str | None = None) -> tuple[int, int, str, str]:
+    """(tier 1-4 or 0 for not a target, rank within the tier, role category, matched role)."""
     t = (title or "").lower()
     if not t or EXCLUDE_TITLE.search(t):
-        return 0, "other"
-    for pattern, rank, cat in TITLE_RULES:
+        return 0, 0, "other", ""
+    for tier, pattern, rank, cat, label in TIER_RULES:
         if re.search(pattern, t):
-            return rank + SENIOR.get(seniority or "", 0), cat
-    return 0, "other"  # seniority alone is not enough: the title has to say what they do
+            return tier, rank + SENIOR.get(seniority or "", 0), cat, label
+    return 0, 0, "other", ""  # seniority alone is not enough: the title has to say what they do
+
+
+def rank_title(title: str | None, seniority: str | None = None) -> tuple[int, str]:
+    """One number for sorting: a lower tier always beats a higher one. 0 = not a contact we want."""
+    tier, rank, cat, _ = tier_of(title, seniority)
+    return ((5 - tier) * 100 + rank, cat) if tier else (0, "other")
 
 
 def pick(emails: list[dict], n: int = PER_ORG) -> list[dict]:
-    """The best n personal addresses with a relevant title. Generic inboxes and invalid addresses are dropped."""
+    """One primary contact plus up to two backups from the same or the next tier (stop at the first tier that has
+    someone). Generic inboxes, personal addresses and invalid addresses are dropped."""
     out = []
     for e in emails or []:
         addr = (e.get("value") or "").strip().lower()
-        if not addr or "@" not in addr or e.get("type") == "generic" or GENERIC_LOCAL.match(addr.split("@")[0]):
+        if not addr or "@" not in addr or e.get("type") == "generic" or GENERIC_LOCAL.match(addr.split("@")[0]) \
+                or PERSONAL_MAIL.search(addr):
             continue
         if ((e.get("verification") or {}).get("status")) == "invalid":
             continue
@@ -113,12 +144,86 @@ def pick(emails: list[dict], n: int = PER_ORG) -> list[dict]:
         label = addr.split("@")[1].split(".")[0]
         if (e.get("first_name") or "").lower() in label:  # "rise@risecredit.com": a company inbox, not a person
             continue
-        rank, cat = rank_title(e.get("position"), e.get("seniority"))
-        if rank <= 0:
+        tier, rank, cat, role = tier_of(e.get("position"), e.get("seniority"))
+        if not tier:
             continue
-        out.append({**e, "_rank": rank, "_cat": cat, "_name": name, "_email": addr})
-    out.sort(key=lambda e: (-e["_rank"], -(e.get("confidence") or 0)))
+        out.append({**e, "_tier": tier, "_rank": rank, "_cat": cat, "_role": role, "_name": name, "_email": addr})
+    if not out:
+        return []
+    best = min(e["_tier"] for e in out)
+    out = [e for e in out if e["_tier"] <= best + 1]
+    out.sort(key=lambda e: (e["_tier"], -e["_rank"], -(e.get("confidence") or 0)))
     return out[:n]
+
+
+URL_HOST = re.compile(r"https?://(?:www\.)?([^/\s,)]+)", re.I)
+
+
+def verification(pages: list[str], email_status: str | None) -> str:
+    """Kabo's standard. verified: named in at least two independent sources (different websites) and a deliverable
+    email; partial: named in two sources but the email is catch-all / unknown / not found yet; unverified: one source
+    only (a lead to check, not for outreach)."""
+    hosts = {h.lower() for p in pages for h in URL_HOST.findall(p or "") if "hunter.io" not in h.lower()}
+    if len(hosts) < 2:
+        return "unverified"
+    return "verified" if email_status == "valid" else "partial"
+
+
+def _person_pages(s, person: m.Person) -> list[str]:
+    pages = URL_HOST.findall(person.source or "") and [person.source]
+    for v in s.scalars(select(m.Claim.value).where(m.Claim.entity_id == person.id)):
+        if isinstance(v, dict):
+            pages += [str(x) for x in v.get("pages") or []]
+    return pages
+
+
+def classify(store: Store, org: m.Organisation, searched: str = "Hunter", headcount: str | None = None) -> dict:
+    """Tier, verification and notes for everyone on record at an organisation, per the targeting framework."""
+    s = store.s
+    people = [p for p in s.scalars(select(m.Person).where(m.Person.organisation_id == org.id)) if not p.do_not_contact]
+    tiers = {}
+    for p in people:
+        tier, _, cat, role = tier_of(p.title)
+        p.target_tier = tier or None
+        if tier and p.role_category in (None, "other"):
+            p.role_category = cat
+        tiers[p.id] = (tier, role)
+        if (p.source or "").startswith("ClickUp"):
+            pass  # the team's own pipeline contact: not judged by the prospecting standard
+        elif p.verification is None or (p.source or "").startswith(("Hunter", "Research")):
+            p.verification = verification(_person_pages(s, p), p.email_status)  # a person's own call on a by-hand
+            # entry (site + LinkedIn checked) stands
+    found = sorted({t for t, _ in tiers.values() if t})
+    best = found[0] if found else None
+    flags = []
+    if best == 4:
+        flags.append("EXEC FALLBACK – no marketing/ops contacts found")
+    if headcount and re.match(r"^(?:1-10|1-9|0-10)\b", headcount):
+        flags.append("SMALL OPERATOR")
+    if org.kind == "tribe" or s.scalar(select(m.OrgRole.id).where(m.OrgRole.organisation_id == org.id,
+                                                                  m.OrgRole.role == "lender_tribal")):
+        if best == 4:
+            flags.append("TRIBAL: also check the servicer / management company and the lending entity's business "
+                         "development lead")
+    empty = [f"T{t} none found – checked {searched}" for t in range(1, best or 5) if t not in found]
+    for p in people:
+        tier, role = tiers[p.id]
+        note = ([f"{TIER_NAMES[tier]} – {role}"] if tier else ["Not a target role"]) + empty + flags
+        if (p.source or "").startswith("ClickUp"):
+            note.append("Team contact from ClickUp")
+        elif p.verification == "unverified":
+            note.append("UNVERIFIED: one source only; a lead to check, not for outreach")
+        p.contact_notes = "; ".join(note)[:1000]
+    s.flush()
+    return {"best_tier": best, "flags": flags, "empty_tiers": empty}
+
+
+def classify_all(store: Store) -> int:
+    """Re-apply the framework to every organisation with people (upkeep; free)."""
+    ids = list(store.s.scalars(select(m.Person.organisation_id).where(m.Person.organisation_id.is_not(None)).distinct()))
+    for oid in ids:
+        classify(store, store.s.get(m.Organisation, oid))
+    return len(ids)
 
 
 def _hunter_source(store: Store, domain: str, kind: str) -> m.Source:
@@ -160,19 +265,29 @@ def lookup_org(store: Store, org: m.Organisation, domain: str, client, ctx=None)
         if status == "invalid":
             continue
         saved.append(_save_person(store, org, e, src, status, score).name)
+    cl = classify(store, org, "Hunter", data.get("headcount"))
     store.claim(org.id, "contacts_checked", {"found": len(saved), "domain": domain,
-                                             "hunter_total": len(data.get("emails") or [])}, src,
+                                             "hunter_total": len(data.get("emails") or []), **cl}, src,
                 confidence="high", method=METHOD)
     asked = False
-    if not saved:
+    # nobody, or only an executive fallback: the researchers look for marketing / growth / operations people
+    if not saved or (cl["best_tier"] or 0) >= 3:
         open_people = store.s.scalar(select(m.ResearchRequest.id).where(
             m.ResearchRequest.organisation_id == org.id, m.ResearchRequest.mode == "people",
             m.ResearchRequest.status.in_(("queued", "running"))))
         if open_people is None:
+            tribal = "TRIBAL" in " ".join(cl["flags"]) or org.kind == "tribe"
             research.ask(store, org.id, [
-                "Who leads partnerships, affiliates or lead acquisition / marketing here? Give full names and job titles.",
-                "Who are the CEO / founder and other senior leaders? Give full names and job titles."],
-                mode="people", context=f"Hunter found no suitable contact at {domain}.", model=research.DEFAULT_MODEL)
+                "Who leads marketing, growth, performance marketing, partnerships, affiliates or lead acquisition here "
+                "(CMO, head of marketing, growth or partnerships manager; failing that VP / SVP marketing or growth)? "
+                "Give full names and current job titles.",
+                ("Which servicer or management company runs this tribal lender's marketing, and who there leads "
+                 "marketing or partnerships? Who is the lending entity's business development lead?") if tribal else
+                "If nobody in marketing is named: who runs operations (operations manager, head or VP of operations, "
+                "lending / underwriting / funding operations)? Give full names and current job titles.",
+                "Who are the COO, CEO / president / general manager or owner? Give full names and current job titles."],
+                mode="people", context=(f"Hunter found {'no suitable contact' if not saved else 'only executives'} at "
+                                        f"{domain}."), model=research.DEFAULT_MODEL)
             asked = True
     store.audit("contacts.lookup", "organisation", org.id, None, {"domain": domain, "saved": saved, "asked": asked})
     if ctx is not None:
@@ -217,6 +332,7 @@ def find_named(store: Store, client, limit: int = 20, ctx=None, org_ids: list[in
         store.claim(person.id, "email", {"value": addr, "status": status, "pages": pages}, src,
                     confidence="high" if status == "valid" else "medium", method=METHOD)
         store.audit("contacts.email_found", "organisation", person.organisation_id, None, {"person": person.name})
+        classify(store, store.s.get(m.Organisation, person.organisation_id), "Hunter, research")
         found += 1
         if ctx is not None:
             ctx.wrote()

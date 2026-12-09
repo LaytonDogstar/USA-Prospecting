@@ -67,8 +67,10 @@ REVIEW_ROLES = ("admin", "reviewer")
 PERSON_ROLE_CATEGORIES = {
     "affiliate_partnerships": "Affiliate / partnerships manager",
     "acquisition_performance": "Head of acquisition / performance marketing",
-    "growth_cmo": "VP growth / CMO",
-    "ceo_gm": "CEO / GM (smaller or tribal operators)",
+    "growth_cmo": "CMO / head of marketing / growth",
+    "senior_marketing": "VP / SVP marketing, growth or partnerships",
+    "operations": "Operations (lending, underwriting, funding)",
+    "ceo_gm": "COO / CEO / GM (executive fallback; smaller or tribal operators)",
     "servicer_acquisition": "Servicer acquisition lead",
     "compliance": "Compliance contact (diligence)",
     "other": "Other",
@@ -138,6 +140,10 @@ class Person(Base):
     email_status: Mapped[str | None] = mapped_column(String(20))      # valid | accept_all | unknown | invalid | none
     email_confidence: Mapped[int | None] = mapped_column(Integer)     # the provider's 0-100 score
     do_not_contact: Mapped[bool] = mapped_column(Boolean, default=False)
+    # the contact targeting framework (contacts.classify): T1 marketing/growth .. T4 executive fallback
+    target_tier: Mapped[int | None] = mapped_column(Integer)
+    verification: Mapped[str | None] = mapped_column(String(12))      # verified | partial | unverified
+    contact_notes: Mapped[str | None] = mapped_column(Text)           # tiers found empty, EXEC FALLBACK, SMALL OPERATOR
 
 
 class Page(Base):

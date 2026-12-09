@@ -3,27 +3,29 @@
 {% block content %}
 <div class="page-head">
   <div><h1>People</h1>
-    <p class="muted">Business contacts only: decision-makers found by Hunter (work emails, with the public pages they were found on), by the researchers (names from company and press pages), or added by hand. Never scraped from LinkedIn. People marked "do not contact" are kept so they are never looked up again.</p></div>
+    <p class="muted">Business contacts only: decision-makers found by Hunter (work emails, with the public pages they were found on), by the researchers (names from company and press pages), or added by hand. Never scraped from LinkedIn. Tiers follow the contact targeting framework: T1 marketing and growth, T2 senior marketing, T3 operations, T4 executive fallback. Verified = two independent sources and a deliverable email; partial = two sources, email unconfirmed; unverified = one source, a lead to check, not for outreach. People marked "do not contact" are kept so they are never looked up again.</p></div>
   <a class="btn" href="{{ qs(f, format='csv') }}">Export CSV</a>
 </div>
 <form class="filters" method="get">
   <label>Search <input name="q" value="{{ f.q }}" placeholder="name, title or organisation"></label>
   <label>Role <select name="role_category"><option value="">Any</option>
     {% for k, label in role_categories.items() %}<option value="{{ k }}" {{ 'selected' if f.role_category == k }}>{{ label }}</option>{% endfor %}</select></label>
-  <label><input type="checkbox" name="contactable" value="1" {{ 'checked' if f.contactable }}> Ready to contact (checked email, not opted out)</label>
+  <label><input type="checkbox" name="contactable" value="1" {{ 'checked' if f.contactable }}> Ready to contact (verified or partial, checked email, not opted out)</label>
   <button class="primary">Filter</button>
 </form>
 <div class="panel table-wrap">
 <table>
-  <thead><tr><th>Name</th><th>Title</th><th>Organisation</th><th>Role</th><th>Contact</th><th>Source</th><th>Verified</th></tr></thead>
+  <thead><tr><th>Name</th><th>Title</th><th>Organisation</th><th>Tier</th><th>Role</th><th>Contact</th><th>Verified</th><th>Source and notes</th><th>Checked</th></tr></thead>
   <tbody>
   {% for p in rows %}
     <tr><td>{{ p.name }}</td><td>{{ p.title or '—' }}</td>
       <td>{% if p.org_id %}<a href="/org/{{ p.org_id }}#people">{{ p.org_name }}</a>{% endif %}</td>
+      <td class="small">{{ 'T%d' % p.target_tier if p.target_tier else '—' }}</td>
       <td class="small">{{ role_categories.get(p.role_category, p.role_category) }}</td>
       <td class="small">{{ p.email or '' }}{% if p.email_status %} <span class="chip {{ 'good' if p.email_status == 'valid' else ('warn' if p.email_status in ('accept_all', 'unknown') else '') }}">{{ {'valid': 'verified', 'accept_all': 'catch-all', 'unknown': 'unverified', 'none': 'no email found'}.get(p.email_status, p.email_status) }}</span>{% endif %}{% if p.do_not_contact %} <span class="chip bad">do not contact</span>{% endif %}{% if p.linkedin_url %} <a href="{{ p.linkedin_url }}" rel="noopener noreferrer" target="_blank">LinkedIn</a>{% endif %}</td>
-      <td class="small">{{ p.source }}</td><td class="small muted">{{ p.last_verified_at.strftime('%d %b %Y') if p.last_verified_at else '—' }}</td></tr>
-  {% else %}<tr><td colspan="7" class="muted">No people yet. The weekly contacts job (Admin → Research &amp; budgets) or "Find contacts" on an organisation's page adds them.</td></tr>{% endfor %}
+      <td>{% if p.verification %}<span class="chip {{ {'verified': 'good', 'partial': 'warn', 'unverified': 'bad'}[p.verification] }}">{{ p.verification }}</span>{% endif %}</td>
+      <td class="small">{{ p.source }}{% if p.contact_notes %}<div class="muted">{{ p.contact_notes }}</div>{% endif %}</td><td class="small muted">{{ p.last_verified_at.strftime('%d %b %Y') if p.last_verified_at else '—' }}</td></tr>
+  {% else %}<tr><td colspan="9" class="muted">No people yet. The weekly contacts job (Admin → Research &amp; budgets) or "Find contacts" on an organisation's page adds them.</td></tr>{% endfor %}
   </tbody>
 </table>
 </div>

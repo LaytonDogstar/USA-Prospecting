@@ -52,8 +52,13 @@ src/ecosystem/
                  and corrected to the plan's actual usage after each job
   sources/hunter.py  Hunter.io v2 client (account free; domain search / email finder 1 credit, verifier 0.5), budget "hunter"
   contacts.py    weekly contacts job: Hunter domain search for 60+ prospects (50+ if on a partner list) that pass the partner hold-back, are not
-                 blocked / screened out / do-not-contact and have a website; best 3 by title, no generic inboxes, invalid
-                 never saved; nobody suitable → research request in "people" mode (names + titles, never LinkedIn);
+                 blocked / screened out / do-not-contact and have a website. Titles follow Kabo's contact targeting
+                 framework (tier_of: T1 marketing/growth, T2 VP marketing, T3 operations, T4 COO/CEO; one primary plus up to
+                 two backups from the same or next tier); classify() sets person.target_tier, verification (verified: 2+
+                 source websites and a valid email; partial: 2+ sources, email unconfirmed; unverified: 1 source, not for
+                 outreach; ClickUp contacts not judged) and contact_notes (tiers empty, EXEC FALLBACK, SMALL OPERATOR,
+                 tribal servicer check); upkeep re-applies it. No generic inboxes or personal addresses, invalid
+                 never saved; only executives found → also a people research request; nobody suitable → research request in "people" mode (names + titles, never LinkedIn);
                  approved names become people without email and the next run uses Hunter's email finder. Rechecks after 90 days
   asic.py        Australia: ASIC Credit Licensee Dataset (data.gov.au, monthly, free). Imports licensees that may provide
                  credit / consumer leases (role lender_au_acl) or debt management (role debt_relief); brokers (credit
@@ -123,7 +128,7 @@ scripts/portal.py  client for the live portal used by the scheduled Claude revie
                  ECOSYSTEM_USERNAME, ECOSYSTEM_PASSWORD): status, report, review, decide, ask, undo-screen, notify, run-now. Backed by the read-only
                  JSON routes in web/routes/api.py (/api/status, /api/report, /api/review, /api/csrf); decisions go
                  through the normal /review/{id}/decide form post. No commands for users, budgets, weights or imports
-migrations/      Alembic. 0001 = initial schema + entity_current view; 0002 = latest_score view; 0003 = provider_budget; 0004 = job_schedule; 0005 = notification; 0006 = research_request; 0007 = notification resolved_at; 0008 = person email_status / email_confidence / do_not_contact; 0009 = organisation.market and tracked_keyword.market; 0010 = per-market budgets/usage and app_user.markets
+migrations/      Alembic. 0001 = initial schema + entity_current view; 0002 = latest_score view; 0003 = provider_budget; 0004 = job_schedule; 0005 = notification; 0006 = research_request; 0007 = notification resolved_at; 0008 = person email_status / email_confidence / do_not_contact; 0009 = organisation.market and tracked_keyword.market; 0010 = per-market budgets/usage and app_user.markets; 0011 = person target_tier / verification / contact_notes
 tests/ecosystem/ pytest; conftest builds made-up workbooks. test_acceptance_real_data.py runs only
                  when the real files and data/reference/acceptance.json are present.
 ```

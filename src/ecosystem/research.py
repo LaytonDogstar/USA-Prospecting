@@ -82,8 +82,11 @@ ATTRIBUTES = {  # finding attribute -> what the researcher should report (also t
 }
 
 PEOPLE_ATTRIBUTES = {
-    "person": "A named decision-maker as 'Full Name | Job title' (partnerships, affiliates, lead acquisition, "
-              "marketing, growth, CEO/founder/president). One finding per person. Only people currently in the role.",
+    "person": "A named decision-maker as 'Full Name | Job title' (job title exactly as published), in tier order: "
+              "marketing and growth (CMO, head of marketing, growth, performance marketing, partnerships, affiliates, "
+              "lead acquisition), then VP / SVP marketing or growth, then operations, then COO / CEO / president / GM "
+              "/ owner. One finding per person. Only people currently in the role at this company, its parent or its "
+              "servicer.",
 }
 
 SYSTEM = """You research US consumer lenders for a lead-generation company's market map.
@@ -156,12 +159,28 @@ Use web search and web fetch.""")
 
 PEOPLE_SYSTEM = SYSTEM.replace(
     "Find facts about the one company you are given, using web search and web fetch.",
-    """You find the decision-makers at the one company you are given: the people who lead partnerships, affiliates,
-lead acquisition or marketing, and its senior leaders (CEO, founder, president). Use web search and web fetch, and
-prefer the company's own leadership / about / team pages, press releases, conference speaker pages, SEC filings,
-state licence records and reputable news. Do not use LinkedIn pages and do not look for personal email addresses or
-phone numbers: names and job titles only. Record every person you name, including in your answers, as a `person`
-finding with its own URL and quote; a name given only in an answer is not saved.""")
+    """You find the right outreach contacts at the one company you are given, working through these tiers in strict
+order and moving to the next only when the current one has nobody you can verify:
+1. Marketing and growth (preferred): CMO; head of marketing / marketing director; growth (head of growth, growth
+   marketing manager); performance marketing / paid or user acquisition / media buying; partnerships, affiliates,
+   lead acquisition, lead generation, channel partnerships, business development (marketing); customer acquisition,
+   demand generation, digital marketing.
+2. Senior marketing leadership: VP / SVP / EVP marketing, growth or partnerships.
+3. Operations, working upwards: operations manager (lending, underwriting or funding operations), director or head
+   of operations, VP / SVP operations.
+4. Executive fallback: COO, then CEO / president / general manager / owner / managing member. For a tribal lender
+   the tribal entity's CEO or GM is often the only named person: also look for its servicer or management company
+   (where marketing people usually sit) and the lending entity's business development lead.
+Check sources in this order: the company's own About / Team / Leadership / Press pages; press releases and
+conference speaker lists (LeadsCon, Lend360, OLA, Money20/20); state licence and regulator filings (officers only);
+SEC filings and reputable news. Do not use LinkedIn pages and do not look for personal email addresses or phone
+numbers: names and current job titles only, exactly as published.
+Match the person to the right entity: the company, its parent or its known servicer or brand. Never use people from
+look-alike domains or companies with similar names (for example an Australian company with the same name as a US
+one). Current role only: skip anyone who has left. Never infer a name from a URL pattern, never construct a URL, and
+never cite a search results page: cite the real page where the person and title appear.
+No customer service, collections, HR, IT, legal or compliance people. Record every person you name, including in
+your answers, as a `person` finding with its own URL and quote; a name given only in an answer is not saved.""")
 
 ANSWER_RULES = """
 You have also been asked specific questions (below). Answer each one in `answers`, in the same order, using only what
@@ -775,6 +794,8 @@ def add_researched_person(store: Store, org: m.Organisation, val: str, src: m.So
                       last_verified_at=datetime.now(timezone.utc), do_not_contact=False)
     store.s.add(person)
     store.s.flush()
+    from .contacts import classify
+    classify(store, org, "Hunter, research")
     return person
 
 

@@ -79,11 +79,13 @@ def upkeep(store: Store) -> dict:
     from .matching import name_dedup_suggestions, possible_match_sweep, shared_key_suggestions
     from .scoring import rescore
     with job(store.s, "upkeep", {}, store.actor) as ctx:
+        from .contacts import classify_all
         from .research import ask_missing_websites, backfill_state_counts, cleanup_sentence_orgs, restore_debt_relief
         out = {"sentence_orgs": cleanup_sentence_orgs(store), "state_counts": backfill_state_counts(store),
                "debt_relief_restored": restore_debt_relief(store), "websites_asked": ask_missing_websites(store),
                "shared_key_suggestions": shared_key_suggestions(store), "name_dedup": name_dedup_suggestions(store),
-               "possible_match_sweep": possible_match_sweep(store), "rescore": rescore(store, audit=False)}
+               "possible_match_sweep": possible_match_sweep(store), "rescore": rescore(store, audit=False),
+               "contacts_classified": classify_all(store)}
         ctx.run.args = {**ctx.run.args, "result": out}
     return out
 

@@ -306,7 +306,7 @@ def set_compliance(org_id: int, request: Request, value: str = Form(...), note: 
 @router.post("/org/{org_id}/people")
 def add_person(org_id: int, request: Request, name: str = Form(...), title: str = Form(""), role_category: str = Form("other"),
                linkedin_url: str = Form(""), email: str = Form(""), source: str = Form(...),
-               lawful_basis_note: str = Form("UK GDPR legitimate interests (B2B contact)"),
+               lawful_basis_note: str = Form("UK GDPR legitimate interests (B2B contact)"), verified: str = Form(""),
                db: Session = Depends(get_db), user=Depends(admin_user)):
     org = _org_or_404(db, org_id, request)
     if not name.strip() or not source.strip():
@@ -317,8 +317,12 @@ def add_person(org_id: int, request: Request, name: str = Form(...), title: str 
     p = m.Person(id=st._entity("person"), organisation_id=org.id, name=name.strip(), title=title.strip() or None,
                  role_category=role_category if role_category in m.PERSON_ROLE_CATEGORIES else "other",
                  linkedin_url=linkedin_url.strip() or None, email=email.strip() or None, source=source.strip(),
-                 lawful_basis_note=lawful_basis_note.strip(), last_verified_at=datetime.now(timezone.utc))
+                 lawful_basis_note=lawful_basis_note.strip(), last_verified_at=datetime.now(timezone.utc),
+                 verification=verified if verified in ("verified", "partial", "unverified") else None)
     db.add(p)
+    db.flush()
+    from ...contacts import classify
+    classify(st, org, "by hand")
     st.audit("person.add", "organisation", org.id, None, {"person": p.name, "source": p.source})
     flash(request, f"Added {p.name}.")
     return RedirectResponse(f"/org/{org.id}#people", status_code=303)

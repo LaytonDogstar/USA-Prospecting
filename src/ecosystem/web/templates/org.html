@@ -202,7 +202,8 @@
   <section class="panel" id="people">
     <h2>People</h2>
     {% for p in people %}
-      <div class="claim"><b>{{ p.name }}</b>{% if p.title %}, {{ p.title }}{% endif %} <span class="chip">{{ person_roles.get(p.role_category, p.role_category) }}</span>
+      <div class="claim"><b>{{ p.name }}</b>{% if p.title %}, {{ p.title }}{% endif %} {% if p.target_tier %}<span class="chip">T{{ p.target_tier }}</span> {% endif %}<span class="chip">{{ person_roles.get(p.role_category, p.role_category) }}</span>{% if p.verification %} <span class="chip {{ {'verified': 'good', 'partial': 'warn', 'unverified': 'bad'}[p.verification] }}">{{ p.verification }}</span>{% endif %}
+        {% if p.contact_notes %}<div class="small muted">{{ p.contact_notes }}</div>{% endif %}
         <div class="small">{{ p.email or '' }}{% if p.email_status %} <span class="chip {{ 'good' if p.email_status == 'valid' else ('warn' if p.email_status in ('accept_all', 'unknown') else '') }}" title="Email check{% if p.email_confidence is not none %}, confidence {{ p.email_confidence }}{% endif %}">{{ {'valid': 'verified', 'accept_all': 'catch-all: unconfirmed', 'unknown': 'unverified', 'none': 'no email found'}.get(p.email_status, p.email_status) }}</span>{% endif %}{% if p.do_not_contact %} <span class="chip bad">do not contact</span>{% endif %}{% if p.linkedin_url %} <a href="{{ p.linkedin_url }}" rel="noopener noreferrer" target="_blank">LinkedIn</a>{% endif %}</div>
         <div class="small muted">Source: {{ p.source }} · {{ p.lawful_basis_note }}</div>
         {% if admin %}<form method="post" action="/person/{{ p.id }}/delete" class="row" data-confirm="Delete {{ p.name }} permanently?">{{ csrf_field(csrf) }}
@@ -223,6 +224,10 @@
         <div class="row"><label>LinkedIn URL (entered by hand) <input name="linkedin_url" type="url" placeholder="https://www.linkedin.com/in/…"></label>
           <label>Email (licensed sources only) <input name="email" type="email"></label></div>
         <label>Source <input name="source" required placeholder="e.g. Sales Navigator (manual), 10-K 2025, OLA board page"></label>
+        <label>Checked <select name="verified"><option value="">Work it out from the source links</option>
+          <option value="verified">Verified: two sources (e.g. company site + LinkedIn) and a deliverable or published email</option>
+          <option value="partial">Partial: person and title confirmed, email guessed or catch-all</option>
+          <option value="unverified">Unverified: one source only (a lead to check)</option></select></label>
         <label>Lawful basis <input name="lawful_basis_note" value="UK GDPR legitimate interests (B2B contact)"></label>
         <button class="primary">Add</button>
       </form>
