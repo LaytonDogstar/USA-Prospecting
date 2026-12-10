@@ -383,8 +383,8 @@ def find_org_contacts(org_id: int, request: Request, db: Session = Depends(get_d
         flash(request, str(e))
         return RedirectResponse(f"/org/{org.id}#people", status_code=303)
     if res["skipped"]:
-        flash(request, "Not looked up: it may already be a partner, is blocked, screened out, marked do-not-contact, "
-                       "has no website, or already has people on record.")
+        flash(request, "Not looked up: it may already be a partner, is past outreach in the pipeline (in talks, "
+                       "contracting or live), is blocked, screened out, marked do-not-contact, or has no website.")
     elif res["people"]:
         flash(request, f"Found {res['people']} contact{'s' if res['people'] != 1 else ''}.")
     elif res["sent_to_research"]:

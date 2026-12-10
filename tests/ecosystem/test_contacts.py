@@ -351,3 +351,23 @@ def test_apollo_client_is_read_only_and_budgeted(session):
     c.match("p1")
     assert seen[0] == ("POST", "/api/v1/mixed_people/api_search", "test-key") and len(seen) == 2
     assert budget.used(session, "apollo") == 1.0
+
+
+def test_button_finds_more_people_at_outreach_stage_without_duplicates(store):
+    org = _prospect(store, "Finch Credit", "finchcredit.example")
+    store.set_our_relationship(org.id, role="buyer", status="outreach", source="manual")
+    store.s.add(m.Person(id=store._entity("person"), organisation_id=org.id, name="Al Moth", title="Vice President",
+                         email="al.moth@finchcredit.example", source="ClickUp", do_not_contact=False))
+    live = _prospect(store, "Heron Loans", "heronloans.example")
+    store.set_our_relationship(live.id, role="buyer", status="live", source="manual")
+    store.s.flush()
+    hunter = FakeHunter({"finchcredit.example": [
+        _email("al.moth@finchcredit.example", "Al", "Moth", "Vice President"),
+        _email("di.wren@finchcredit.example", "Di", "Wren", "Head of Marketing")]})
+    # the weekly job leaves pipeline companies alone
+    assert find_contacts(store, client=hunter)["looked_up"] == 0
+    # the button looks for more at an outreach-stage company and skips the person already on file
+    out = find_contacts(store, org_ids=[org.id, live.id], client=hunter)
+    assert out["looked_up"] == 1 and out["skipped"] == [live.id]
+    names = sorted(p.name for p in store.s.scalars(select(m.Person).where(m.Person.organisation_id == org.id)))
+    assert names == ["Al Moth", "Di Wren"]

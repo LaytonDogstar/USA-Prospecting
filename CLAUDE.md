@@ -68,7 +68,9 @@ src/ecosystem/
                  admins and reviewers: claim "verification", method manual:check:v1, optional LinkedIn URL), which stands.
                  Reviewers may also add people. No generic inboxes or personal addresses, invalid
                  never saved; only executives found → also a people research request; nobody suitable → research request in "people" mode (names + titles, never LinkedIn);
-                 approved names become people without email and the next run uses Hunter's email finder. Rechecks after 90 days
+                 approved names become people without email and the next run uses Hunter's email finder. Rechecks after 90 days. The "Find contacts" button
+                 (org_ids) also takes companies at BUTTON_STAGES (prospect, outreach, paused, parked) and ones that already
+                 have people, skipping people already on file; the weekly job never does
   asic.py        Australia: ASIC Credit Licensee Dataset (data.gov.au, monthly, free). Imports licensees that may provide
                  credit / consumer leases (role lender_au_acl) or debt management (role debt_relief); brokers (credit
                  service only) are left out. Found again by licence number on later files; licences that leave the

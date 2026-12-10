@@ -80,6 +80,8 @@ GENERIC_LOCAL = re.compile(r"^(info|support|help|hello|contact|admin|sales|servi
                            r"marketing|privacy|legal|compliance|jobs|careers|hr|billing|noreply|no-reply)\b", re.I)
 
 # who may be looked up: same hold-back rule as the tables and map (a possible partner is never contacted)
+# pipeline stages where the "Find contacts" button may still look for more people (the team asked; the weekly job never does)
+BUTTON_STAGES = ["prospect", "outreach", "paused", "parked"]
 CANDIDATES_SQL = """
 SELECT o.id, o.display_name,
        (SELECT hostname FROM domain d WHERE d.organisation_id = o.id ORDER BY d.is_primary DESC, d.id LIMIT 1) AS domain,
@@ -95,9 +97,10 @@ WHERE o.lifecycle NOT IN ('merged', 'screened_out')
            AND EXISTS (SELECT 1 FROM entity_current ec WHERE ec.entity_id = o.id
                        AND ec.attribute = 'appears_on_partner_lists')))
   AND (cs.value IS NULL OR cs.value <> 'blocked')
-  AND NOT EXISTS (SELECT 1 FROM our_relationship r WHERE r.organisation_id = o.id)
+  AND NOT EXISTS (SELECT 1 FROM our_relationship r WHERE r.organisation_id = o.id
+                  AND NOT (r.status = ANY(CAST(:open_stages AS text[]))))
   AND EXISTS (SELECT 1 FROM domain d WHERE d.organisation_id = o.id)
-  AND NOT EXISTS (SELECT 1 FROM person p WHERE p.organisation_id = o.id)
+  AND (:allow_people OR NOT EXISTS (SELECT 1 FROM person p WHERE p.organisation_id = o.id))
   AND NOT EXISTS (SELECT 1 FROM entity_current ec WHERE ec.entity_id = o.id AND ec.attribute = 'do_not_contact'
                   AND ec.value = 'true'::jsonb)
   AND NOT EXISTS (SELECT 1 FROM claim c WHERE c.entity_id = o.id AND c.attribute = 'contacts_checked'
@@ -141,7 +144,8 @@ def pick(emails: list[dict], n: int = PER_ORG) -> list[dict]:
                     or PERSONAL_MAIL.search(addr):
                 continue
             label = addr.split("@")[1].split(".")[0]
-            if (e.get("first_name") or "").lower() in label:  # "rise@risecredit.com": a company inbox, not a person
+            first = (e.get("first_name") or "").lower()
+            if first and addr.split("@")[0] == first and first in label:  # "rise@risecredit.com": a company inbox
                 continue
         if ((e.get("verification") or {}).get("status")) == "invalid":
             continue
@@ -378,7 +382,12 @@ def lookup_org(store: Store, org: m.Organisation, domain: str, client, ctx=None,
         src = _hunter_source(store, domain, "domain search")
         searched.append("Hunter")
     hunter = [{**e, "_hunter": True} for e in data.get("emails") or []]
-    chosen = pick(merge_candidates(found_a, hunter))
+    known = store.s.execute(select(m.Person.name, m.Person.email).where(m.Person.organisation_id == org.id)).all()
+    known_names = {_norm_name({"first_name": n, "last_name": ""}) for n, _ in known if n}
+    known_mail = {(e or "").lower() for _, e in known if e}
+    fresh = [e for e in merge_candidates(found_a, hunter)
+             if (e.get("value") or "").lower() not in known_mail and _norm_name(e) not in known_names]
+    chosen = pick(fresh)
     saved = []
     for e in chosen:
         status = (e.get("verification") or {}).get("status")
@@ -484,7 +493,8 @@ def find_contacts(store: Store, limit: int = 10, org_ids: list[int] | None = Non
             ctx.error("Apollo's US budget is 0, so no paid person lookups run (set it under Admin → Research & budgets)")
         params = {"min_score": 0 if org_ids else min_score, "min_partner": 0 if org_ids else MIN_SCORE_PARTNER_LIST,
                   "limit": 5000 if org_ids else limit,
-                  "since": datetime.now(timezone.utc) - timedelta(days=0 if org_ids else RECHECK_DAYS)}
+                  "since": datetime.now(timezone.utc) - timedelta(days=0 if org_ids else RECHECK_DAYS),
+                  "open_stages": BUTTON_STAGES if org_ids else [], "allow_people": bool(org_ids)}
         rows = s.execute(text(CANDIDATES_SQL), params).mappings().all()
         if org_ids:
             wanted = set(org_ids)
