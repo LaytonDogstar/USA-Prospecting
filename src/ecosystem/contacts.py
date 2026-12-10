@@ -298,7 +298,7 @@ def apollo_candidates(apollo, domain: str, ctx=None) -> tuple[list[dict], int | 
                     "last_name": full.get("last_name"), "position": full.get("title") or p.get("title"),
                     "seniority": None, "confidence": None, "verification": {"status": status} if status else {},
                     "sources": [{"uri": f"https://app.apollo.io/#/people/{full.get('id') or p['id']}"}],
-                    "linkedin": full.get("linkedin_url"), "_apollo": True, "_apollo_id": full.get("id") or p["id"]})
+                    "linkedin": re.sub(r"^http://", "https://", full.get("linkedin_url") or "") or None, "_apollo": True, "_apollo_id": full.get("id") or p["id"]})
     stats["kept"] = len(out)
     return out, headcount
 
