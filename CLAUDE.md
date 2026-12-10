@@ -90,6 +90,17 @@ src/ecosystem/
                  from COMPANY TYPE (new orgs only). Contact → person, comments → pipeline_notes. The sync rewrites only cards
                  whose date_updated changed; a by-hand relationship edit stands until the card moves; a card gone from
                  ClickUp opens a manual_check card. Anything with a stage leaves the cold lists, research and contacts
+  partnerlists.py  weekly "partner_lists" schedule (free): reads lead networks' published partner lists from Credible's
+                 lending-partners page (EPCVIP, AmONE, LendingTree, SearchROI: each "<network>'s Partners" + <ul>). Names
+                 matched by exact normalised name / alias / domain (US) get claim partner_lists_named (counts like
+                 appears_on_partner_lists in scoring, research targets and contacts) and a sells_leads_to edge from the
+                 network; unknown names become candidate orgs + new_entrant cards (dedupe new_entrant:partner_list:<name>,
+                 never re-asked), at most 40 a run, names new since the last snapshot (partner_list_snapshot claim on the
+                 network) first, then operator-like names (possible_operator); banks / mortgage / insurance skipped.
+                 Research: finding servicer_or_funder ('Company | role') → link_operator (servicer role, services_loans_for
+                 / operates edge, new_entrant card if new); a tribal or CAB lender accepted without one → ask_operator
+                 (one ownership request, context "Operator check"); approving a possible_operator card →
+                 ask_operator_lenders. Rejected new_entrant cards keep the org out of research targets
   sources/clickup.py  read-only ClickUp API v2 client (list tasks, comments), spaced under 100 calls/minute
   enrich.py      fill_traffic (Ahrefs metrics → accepted measurement claims + material-change review items),
                  serp_snapshot (tracked keywords → page entities with page traffic; unknown sites → new_entrant)

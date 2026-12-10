@@ -21,7 +21,7 @@ from . import budget, models as m
 from . import parsing as p
 from .importers import link_group
 from .jobs import job
-from .normalise import norm_domain
+from .normalise import compact, norm_domain
 from .scoring import LENDER_ROLES as LENDER_ROLES_FOR_WEBSITE, SUPPLY_ROLES
 from .store import Store
 
@@ -79,6 +79,9 @@ ATTRIBUTES = {  # finding attribute -> what the researcher should report (also t
     "partner_list_url": "URL of a published marketing-partner / consent / affiliate list naming lead sources.",
     "affiliate_programme": "Its affiliate or partner programme, if any.",
     "litigation_note": "Enforcement, licence alerts, lawsuits or regulatory actions (CFPB, FTC, state AG/regulator, courts).",
+    "servicer_or_funder": "A company that services, manages, markets or funds its loans, as 'Company name | role' with "
+                          "role one of servicer, management company, marketing company, funder, lender of record. "
+                          "One finding per company.",
 }
 
 PEOPLE_ATTRIBUTES = {
@@ -112,6 +115,11 @@ Rules:
   bank_or_credit_union (a bank or credit union with only cards, payments, deposits or its own lending), debt_relief (debt settlement, debt relief or consolidation programmes, credit counselling:
   not a lender, but it buys traffic from people declined for loans), not_a_lender (investor, debt buyer,
   marketplace, collector), or unclear.
+- Operators: for a tribal lender, a Texas/Ohio credit access business (CAB/CSO), or any brand whose site does not
+  say who makes, services or funds the loans, look for that company and report it as servicer_or_funder: "loans are
+  made by / serviced by" footers, terms and privacy policies (affiliates, joint marketing partners), Texas OCCC CAB
+  disclosures naming the third-party lender, licence records, and court filings or regulator actions that name a
+  servicer, management company or investor (CourtListener, published complaints, settlements).
 - When you have finished, call record_findings exactly once. If you found nothing reliable, call it with an empty
   findings list."""
 
@@ -475,7 +483,7 @@ TARGET_DEPRIORITISE = (r"\m(bank|bancorp|bancshares|bankshares|mortgage|mtg|home
 
 # why a company is worth a research pass, strongest first (it explains each pick in the run log)
 TARGET_SIGNALS_SQL = """
-  (EXISTS (SELECT 1 FROM entity_current ec WHERE ec.entity_id = o.id AND ec.attribute = 'appears_on_partner_lists')
+  (EXISTS (SELECT 1 FROM entity_current ec WHERE ec.entity_id = o.id AND ec.attribute IN ('appears_on_partner_lists', 'partner_lists_named'))
    OR EXISTS (SELECT 1 FROM org_role r WHERE r.organisation_id = o.id AND r.tribe_id IS NOT NULL)
    OR EXISTS (SELECT 1 FROM entity_current ec WHERE ec.entity_id = o.id AND ec.attribute = 'tribe')) AS buyer_signal,
   (SELECT count(DISTINCT ms.metric) FROM domain d JOIN page pg ON pg.domain_id = d.id
@@ -570,7 +578,7 @@ def pilot_targets(s, n: int, explain: bool = False, market: str = "US") -> list:
           AND o.market = 'US'  -- Australian research has its own prompts and targets (next phase)
           AND NOT EXISTS (SELECT 1 FROM our_relationship r WHERE r.organisation_id = o.id)
           AND NOT EXISTS (SELECT 1 FROM org_role r WHERE r.organisation_id = o.id AND r.role = ANY(:supply))
-          AND NOT EXISTS (SELECT 1 FROM review_item ri WHERE ri.kind = 'new_entrant' AND ri.status = 'open'
+          AND NOT EXISTS (SELECT 1 FROM review_item ri WHERE ri.kind = 'new_entrant' AND ri.status IN ('open', 'rejected')
                           AND o.id = ANY(ri.entity_ids))
           -- the spreadsheet's unresearched candidates, plus companies found since (search results, partner lists)
           -- that nobody has researched; rows the spreadsheet already researched are left alone
@@ -758,6 +766,8 @@ def apply_research(store: Store, item: m.ReviewItem) -> int:
             link_group(store, org, val, src, c.confidence, attribute=f"{c.attribute}_research")
         elif c.attribute == "person":
             add_researched_person(store, org, val, src)
+        elif c.attribute == "servicer_or_funder":
+            link_operator(store, org, val, c)
         elif c.attribute == "litigation_note":
             for flag in p.compliance_flags(val) or ["other"]:
                 store.compliance_flag(org.id, flag, val, c)
@@ -769,11 +779,83 @@ def apply_research(store: Store, item: m.ReviewItem) -> int:
         basis = next((c for c in claims if c.attribute == "lender_type_text"), claims[0])
         store.claim(org.id, "au_lender_category", cat, store.s.get(m.Source, basis.source_id),
                     confidence=basis.confidence, method=basis.method)
+    ask_operator(store, org, roles, cat, claims)
     if lo is not None or hi is not None:
         for r in store.s.scalars(select(m.OrgRole).where(m.OrgRole.organisation_id == org.id)):
             r.loan_min, r.loan_max = r.loan_min or lo, r.loan_max or hi
     store.s.flush()
     return len(claims)
+
+
+OPERATOR_CONTEXT = "Operator check"
+OPERATOR_QUESTIONS = [
+    "Which company services, manages, markets or funds this lender's loans (the servicer, management company, "
+    "marketing company, investor or third-party lender of record)? Check 'loans are made by / serviced by' footers, terms "
+    "and privacy policies, licence records and court filings or regulator actions. Report each as servicer_or_funder.",
+    "Which other lending brands does that company run, service or fund? Give each brand with its website.",
+    "Who leads marketing, partnerships or business development at that company? Full names and current job titles.",
+]
+
+
+def link_operator(store: Store, org: m.Organisation, val: str, c: m.Claim) -> m.Organisation | None:
+    """'Company | role' from an approved finding → the operator's record (found by name or created as a candidate),
+    a services_loans_for / operates edge to this lender, and a 'new entrant' card when the operator is new."""
+    name, _, role = (str(val).partition("|"))
+    name = p.group_name(name.strip()) or ""
+    role = role.strip().lower() or "operator"
+    if not name or compact(name) in {compact(a) for a in store.org_names(org.id)}:
+        return None
+    home, store.market = store.market, org.market
+    op, how = store.resolve(name, lifecycle="candidate")
+    store.market = home
+    if "servic" in role or "manag" in role:
+        store.role(op.id, "servicer", c)
+    edge = "services_loans_for" if "servic" in role else "operates"
+    store.edge(op.id, org.id, edge, "confirmed" if c.confidence == "high" else "inferred", c, {"role": role})
+    if how.startswith("created"):
+        store.review("new_entrant", f"new_entrant:operator:{op.id}", f"Operator found by research: {op.display_name}",
+                     [op.id], {"reasons": [f"{role} for {org.display_name} (approved research)",
+                                           "it may run or fund other lenders: research who it works with"],
+                               "source": "research_operator", "for": org.id, "possible_operator": True})
+    return op
+
+
+def ask_operator(store: Store, org: m.Organisation, roles: set, cat: str | None, claims: list) -> bool:
+    """A tribal lender or credit access business approved without its servicer / funder: ask once who runs it."""
+    if org.market != "US" or any(c.attribute == "servicer_or_funder" for c in claims):
+        return False
+    have_roles = roles | set(store.s.scalars(select(m.OrgRole.role).where(m.OrgRole.organisation_id == org.id)))
+    if not ({"lender_tribal", "lender_cab_cso"} & have_roles or cat in ("tribal", "cab_cso")):
+        return False
+    if store.s.scalar(select(m.Claim.id).where(m.Claim.entity_id == org.id, m.Claim.attribute == "servicer_or_funder",
+                                               m.Claim.status == "accepted").limit(1)):
+        return False
+    if store.s.scalar(select(m.ResearchRequest.id).where(m.ResearchRequest.organisation_id == org.id,
+                                                         m.ResearchRequest.context.like(f"{OPERATOR_CONTEXT}%")).limit(1)):
+        return False   # asked once already
+    ask(store, org.id, OPERATOR_QUESTIONS, mode="ownership", model=DEFAULT_MODEL,
+        context=f"{OPERATOR_CONTEXT}: a tribal lender or credit access business usually has a separate servicer, "
+                f"management company or funder that buys the leads; find it.")
+    return True
+
+
+def ask_operator_lenders(store: Store, org: m.Organisation) -> bool:
+    """A possible operator approved by a person: ask once which lenders it runs, services or funds, and who leads
+    its marketing or partnerships."""
+    if org.lifecycle in ("merged", "screened_out") or store.s.scalar(select(m.ResearchRequest.id).where(
+            m.ResearchRequest.organisation_id == org.id,
+            m.ResearchRequest.context.like(f"{OPERATOR_CONTEXT}%")).limit(1)):
+        return False
+    ask(store, org.id, [
+        "What does this company do: does it service, manage, market or fund consumer loans for other lenders (tribal "
+        "lenders, credit access businesses, state-licensed or bank-partner lenders)? Give its legal entity and location.",
+        "Which lending brands does it run, service or fund? Give each brand with its website; report its own role for "
+        "each in the description.",
+        "Who leads marketing, partnerships, lead acquisition or business development there? Full names and current "
+        "job titles."], mode="ownership", model=DEFAULT_MODEL,
+        context=f"{OPERATOR_CONTEXT}: named on lead-gen partner lists or by research as an operator; it may buy leads "
+                f"for several lenders.")
+    return True
 
 
 def add_researched_person(store: Store, org: m.Organisation, val: str, src: m.Source) -> m.Person | None:
@@ -843,7 +925,7 @@ def ask_missing_websites(store: Store, limit: int = 10) -> int:
     rows = s.execute(text("""
         SELECT o.id FROM organisation o
         WHERE o.lifecycle IN ('active', 'candidate')
-          AND EXISTS (SELECT 1 FROM entity_current ec WHERE ec.entity_id = o.id AND ec.attribute = 'appears_on_partner_lists')
+          AND EXISTS (SELECT 1 FROM entity_current ec WHERE ec.entity_id = o.id AND ec.attribute IN ('appears_on_partner_lists', 'partner_lists_named'))
           AND EXISTS (SELECT 1 FROM org_role r WHERE r.organisation_id = o.id AND r.role = ANY(:buyer))
           AND NOT EXISTS (SELECT 1 FROM domain d WHERE d.organisation_id = o.id)
           AND NOT EXISTS (SELECT 1 FROM research_request rr WHERE rr.organisation_id = o.id

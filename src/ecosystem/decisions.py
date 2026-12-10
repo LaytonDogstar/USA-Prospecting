@@ -233,6 +233,11 @@ def decide(store: Store, it: m.ReviewItem, action: str, note: str = "") -> str:
         from .research import reject_research
         n = reject_research(store, it)
         it.status, done = "rejected", f"Rejected {n} researched facts."
+    elif action == "approve" and it.kind == "new_entrant" and it.payload.get("possible_operator"):
+        from .research import ask_operator_lenders
+        asked = ask_operator_lenders(store, store.org(it.entity_ids[0]))
+        it.status, done = "approved", "Approved." + (" Sent to research: which lenders it runs, services or funds."
+                                                    if asked else "")
     elif action == "approve":
         it.status, done = "approved", "Approved."
     elif action == "reject":

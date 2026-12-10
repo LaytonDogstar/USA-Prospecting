@@ -427,3 +427,42 @@ def test_research_targets_follow_signals(store, targets_file):
     # a site still waiting as a new entrant is left for a person to classify first
     store.review("new_entrant", "new_entrant:serp:kestrelcash.example", "New in search results", [ranker.id], {})
     assert ranker.id not in {o.id for o in pilot_targets(s, 50)}
+
+
+def test_operator_found_by_research_and_asked_for_when_missing(store, targets_file):
+    from ecosystem.decisions import decide
+    import_targets(store, targets_file)
+    s = store.s
+    q = org_named(s, "Quasar Lending, Inc.")
+    findings = FINDINGS[:3] + [{"attribute": "servicer_or_funder", "value": "Gannet Servicing LLC | servicer",
+                                "source_url": "https://www.sunriselending.com/rates",
+                                "quote": "Loans are serviced by Gannet Servicing LLC", "confidence": "high"}]
+    research_batch(store, org_ids=[q.id], client=FakeAnthropic(findings))
+    item = s.scalar(select(m.ReviewItem).where(m.ReviewItem.kind == "research"))
+    apply_research(store, item)
+    op = org_named(s, "Gannet Servicing LLC")
+    assert s.scalar(select(m.OrgRole.role).where(m.OrgRole.organisation_id == op.id)) == "servicer"
+    edge = s.scalar(select(m.Relationship).where(m.Relationship.from_id == op.id, m.Relationship.to_id == q.id))
+    assert edge.type == "services_loans_for" and edge.status == "confirmed"
+    card = s.scalar(select(m.ReviewItem).where(m.ReviewItem.kind == "new_entrant",
+                                               m.ReviewItem.title.like("%Gannet%")))
+    assert card.payload["possible_operator"]
+    # the servicer was found, so no operator question for the lender
+    assert s.scalar(select(m.ResearchRequest).where(m.ResearchRequest.organisation_id == q.id)) is None
+    # approving the operator's card sends it to research: which lenders it runs
+    decide(store, card, "approve", note="worth a look")
+    req = s.scalar(select(m.ResearchRequest).where(m.ResearchRequest.organisation_id == op.id))
+    assert req.mode == "ownership" and req.context.startswith("Operator check")
+
+
+def test_tribal_lender_without_operator_gets_one_question(store, targets_file):
+    import_targets(store, targets_file)
+    s = store.s
+    q = org_named(s, "Quasar Lending, Inc.")
+    research_batch(store, org_ids=[q.id], client=FakeAnthropic(FINDINGS[:3]))
+    item = s.scalar(select(m.ReviewItem).where(m.ReviewItem.kind == "research"))
+    apply_research(store, item)
+    reqs = list(s.scalars(select(m.ResearchRequest).where(m.ResearchRequest.organisation_id == q.id)))
+    assert len(reqs) == 1 and "services, manages, markets or funds" in reqs[0].questions[0]
+    apply_research(store, item)  # applying again never asks twice
+    assert len(list(s.scalars(select(m.ResearchRequest).where(m.ResearchRequest.organisation_id == q.id)))) == 1

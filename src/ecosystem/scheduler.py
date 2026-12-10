@@ -40,6 +40,8 @@ DEFAULTS = {
     "asic_register": ("Australia: ASIC credit licence register and complaints data, monthly (free)", 720, {}, None),
     "research_au": ("Australia: research the next companies (Claude, Australian budget)", 24, {"n": 10},
                     "ANTHROPIC_API_KEY"),
+    "partner_lists": ("Lead-gen partner lists: who the networks sell leads to; new names become cards (free)", 168,
+                      {}, None),
     "contacts": ("Find decision-makers for the best prospects (Apollo and Hunter)", 168, {"limit": 10},
                  "APOLLO_API_KEY|HUNTER_API_KEY"),
     # last, so it runs after the jobs above when they are due together
@@ -138,6 +140,10 @@ def _run_job(s, job: str, actor: str, kwargs: dict) -> None:
     if job == "clickup_sync":
         from .clickup import sync_clickup
         sync_clickup(Store(s, actor=actor))
+        return
+    if job == "partner_lists":
+        from .partnerlists import watch
+        watch(Store(s, actor=actor), **kwargs)
         return
     if job == "contacts":
         from .contacts import find_contacts

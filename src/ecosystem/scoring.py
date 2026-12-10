@@ -111,7 +111,7 @@ class _Facts:
         self.current = defaultdict(dict)  # entity -> attribute -> (value, claim_id)
         wanted = ("priority", "how_to_work_with", "segment_text", "loan_max", "loan_min", "sheet_fit",
                   "lead_buying_evidence", "partner_list_url", "affiliate_programme", "appears_on_partner_lists",
-                  "au_lender_category")
+                  "partner_lists_named", "au_lender_category")
         for e, attr, v, cid in s.execute(text_current(wanted)):
             self.current[e][attr] = (v, cid)
         self.children = defaultdict(int)
@@ -148,10 +148,14 @@ def _text(v) -> str:
 def research_lead_buying(cur: dict) -> tuple[float, str, list] | None:
     """Lead-buying score from research and list appearances, for lenders without a lead-buying index."""
     signals = []
-    if "appears_on_partner_lists" in cur:
-        v, cid = cur["appears_on_partner_lists"]
-        n = len(v) if isinstance(v, list) else 1
-        signals.append((min(85, 70 + 5 * (n - 1)), f"on {n} lead source partner list{'s' if n != 1 else ''}", cid))
+    n, cids = 0, []
+    for attr in ("appears_on_partner_lists", "partner_lists_named"):  # spreadsheet lists; networks' published lists
+        if attr in cur:
+            v, cid = cur[attr]
+            n += len(v) if isinstance(v, list) else 1
+            cids.append(cid)
+    if n:
+        signals.append((min(85, 70 + 5 * (n - 1)), f"on {n} lead source partner list{'s' if n != 1 else ''}", cids[0]))
     for attr, pts, label in (("partner_list_url", 70, "publishes a partner list"),
                              ("lead_buying_evidence", 55, "evidence it buys leads"),
                              ("affiliate_programme", 40, "affiliate programme")):

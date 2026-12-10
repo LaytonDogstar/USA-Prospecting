@@ -96,7 +96,7 @@ WHERE o.lifecycle NOT IN ('merged', 'screened_out')
   AND (GREATEST(coalesce(b.value, 0), coalesce(sv.value, 0)) >= :min_score
        OR (GREATEST(coalesce(b.value, 0), coalesce(sv.value, 0)) >= :min_partner
            AND EXISTS (SELECT 1 FROM entity_current ec WHERE ec.entity_id = o.id
-                       AND ec.attribute = 'appears_on_partner_lists')))
+                       AND ec.attribute IN ('appears_on_partner_lists', 'partner_lists_named'))))
   AND (cs.value IS NULL OR cs.value <> 'blocked')
   AND NOT EXISTS (SELECT 1 FROM our_relationship r WHERE r.organisation_id = o.id
                   AND NOT (r.status = ANY(CAST(:open_stages AS text[]))))

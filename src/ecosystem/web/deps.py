@@ -157,6 +157,8 @@ def fmt_value(v) -> str:
             return f"{v['value']} (“{v['quote'][:160]}”)" if v.get("quote") else str(v["value"])
         if "name" in v and "domains" in v:
             return v["name"] + (f" ({', '.join(v['domains'])})" if v["domains"] else "")
+        if "list" in v and "url" in v:  # partner_lists_named: the network whose partner list names it
+            return f"{v['list']}'s partner list"
         if "domain" in v:
             return v["domain"] + (f" (+{v['family_size'] - 1} sites)" if v.get("family_size", 1) > 1 else "")
         return "; ".join(f"{k}: {fmt_value(x)}" for k, x in v.items() if x not in (None, ""))
