@@ -53,7 +53,9 @@ src/ecosystem/
   sources/hunter.py  Hunter.io v2 client (account free; domain search / email finder 1 credit, verifier 0.5), budget "hunter"
   sources/apollo.py  Apollo.io v1 client (x-api-key), read-only by an allowlist (auth/health, users/api_profile, people
                  search, people/match) whatever the key's scope; search free, match 1 credit; budget "apollo" (0 until
-                 set); never personal emails or phones. Contacts: Apollo search → tier the titles → match the best ≤3
+                 set); never personal emails or phones. People search takes its filters as query parameters (a JSON body
+                 is ignored and returns everyone); up to 100 people read per company. GET /api/apollo-search?domain= (admin,
+                 free) shows counts and titles only. Contacts: Apollo search → tier the titles → match the best ≤3
                  (dropped if Apollo's employer is another website or the role has ended) → merged with Hunter by name
                  (Apollo + Hunter = two sources); a person without an email gets Hunter's finder on the next run
   contacts.py    weekly contacts job: Hunter domain search for 60+ prospects (50+ if on a partner list) that pass the partner hold-back, are not
