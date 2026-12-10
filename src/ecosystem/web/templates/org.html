@@ -223,7 +223,7 @@
     {% if org_dnc %}<p><span class="chip bad">Do not contact this organisation</span> Contact lookups are skipped.</p>{% endif %}
     {% if admin %}
     <div class="row">
-      {% if hunter_key and not org_dnc %}<form method="post" action="/org/{{ org.id }}/contacts" class="row" data-confirm="Look up decision-makers with Hunter? Uses 1-3 credits.">{{ csrf_field(csrf) }}<button>Find contacts (Hunter)</button></form>{% endif %}
+      {% if hunter_key and not org_dnc %}<form method="post" action="/org/{{ org.id }}/contacts" class="row" data-confirm="Look up decision-makers with Apollo and Hunter? Uses up to 3 credits on each.">{{ csrf_field(csrf) }}<button>Find contacts (Apollo, Hunter)</button></form>{% endif %}
       <form method="post" action="/org/{{ org.id }}/do-not-contact" class="row">{{ csrf_field(csrf) }}<input type="hidden" name="on" value="{{ '0' if org_dnc else '1' }}"><input name="note" placeholder="Note (optional)" size="20"><button>{{ 'Allow contact again' if org_dnc else 'Do not contact this organisation' }}</button></form>
     </div>{% endif %}
     {% if can_review %}

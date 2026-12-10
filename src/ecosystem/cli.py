@@ -123,7 +123,7 @@ def main(argv=None) -> int:
     rs2.add_argument("--n", type=int, default=20)
     rs2.add_argument("--model", default=None)
     bs = sub.add_parser("budget-set", help="set a provider's monthly budget")
-    bs.add_argument("provider", choices=["anthropic", "ahrefs", "similarweb", "hunter"])
+    bs.add_argument("provider", choices=["anthropic", "ahrefs", "similarweb", "hunter", "apollo"])
     bs.add_argument("limit", type=float)
     bs.add_argument("--market", default="US", choices=["US", "AU"])
     rp = sub.add_parser("reconcile", help="print the count reconciliation")

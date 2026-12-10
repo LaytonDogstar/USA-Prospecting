@@ -105,7 +105,7 @@ def org_page(org_id: int, request: Request, db: Session = Depends(get_db), user=
     related = current.get("partner_related")
     dnc = current.get("do_not_contact")
     return render(request, "org.html", user, org=org, names=names, org_dnc=bool(dnc and dnc.value is True),
-                  hunter_key=bool(os.environ.get("HUNTER_API_KEY")), related=related.value if related else None, parent=db.get(m.Organisation, org.parent_id) if org.parent_id else None,
+                  hunter_key=bool(os.environ.get("HUNTER_API_KEY") or os.environ.get("APOLLO_API_KEY")), related=related.value if related else None, parent=db.get(m.Organisation, org.parent_id) if org.parent_id else None,
                   profile=profile, other_facts=other_facts, brands=brands, domains=domains, declared=declared, aliases=aliases,
                   roles=roles, role_labels=ROLE_LABELS, states=states, metrics=metrics, metric_labels=METRIC_LABELS,
                   edges_out=edges_out, edges_in=edges_in, children=children, merged_from=merged_from, scores=scores,

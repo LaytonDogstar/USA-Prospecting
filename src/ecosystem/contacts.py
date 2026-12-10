@@ -28,6 +28,7 @@ from sqlalchemy import select, text
 
 from . import models as m
 from .budget import BudgetExceeded
+from .sources.apollo import EMAIL_STATUS
 from .jobs import job
 from .store import Store
 
@@ -36,6 +37,7 @@ MIN_SCORE_PARTNER_LIST = 50  # a lender named on a lead source's partner list qu
 PER_ORG = 3
 RECHECK_DAYS = 90
 METHOD = "hunter:v1"
+APOLLO_METHOD = "apollo:v1"
 
 # Kabo's contact targeting framework: tiers in strict order. T1 marketing and growth (preferred), T2 senior marketing
 # leadership, T3 operations, T4 executive fallback. Within a tier the earlier rule ranks higher.
@@ -133,21 +135,22 @@ def pick(emails: list[dict], n: int = PER_ORG) -> list[dict]:
     out = []
     for e in emails or []:
         addr = (e.get("value") or "").strip().lower()
-        if not addr or "@" not in addr or e.get("type") == "generic" or GENERIC_LOCAL.match(addr.split("@")[0]) \
-                or PERSONAL_MAIL.search(addr):
-            continue
+        if addr or not e.get("_apollo"):  # an Apollo person may come without an email (Hunter's finder tries later)
+            if not addr or "@" not in addr or e.get("type") == "generic" or GENERIC_LOCAL.match(addr.split("@")[0]) \
+                    or PERSONAL_MAIL.search(addr):
+                continue
+            label = addr.split("@")[1].split(".")[0]
+            if (e.get("first_name") or "").lower() in label:  # "rise@risecredit.com": a company inbox, not a person
+                continue
         if ((e.get("verification") or {}).get("status")) == "invalid":
             continue
         name = " ".join(x for x in (e.get("first_name"), e.get("last_name")) if x).strip()
         if not name or not e.get("last_name"):
             continue
-        label = addr.split("@")[1].split(".")[0]
-        if (e.get("first_name") or "").lower() in label:  # "rise@risecredit.com": a company inbox, not a person
-            continue
         tier, rank, cat, role = tier_of(e.get("position"), e.get("seniority"))
         if not tier:
             continue
-        out.append({**e, "_tier": tier, "_rank": rank, "_cat": cat, "_role": role, "_name": name, "_email": addr})
+        out.append({**e, "_tier": tier, "_rank": rank, "_cat": cat, "_role": role, "_name": name, "_email": addr or None})
     if not out:
         return []
     best = min(e["_tier"] for e in out)
@@ -195,7 +198,7 @@ def classify(store: Store, org: m.Organisation, searched: str = "Hunter", headco
             p.verification = checked  # a person checked it by hand (site + LinkedIn, say): that stands
         elif (p.source or "").startswith("ClickUp"):
             pass  # the team's own pipeline contact: not judged by the prospecting standard
-        elif p.verification is None or (p.source or "").startswith(("Hunter", "Research")):
+        elif p.verification is None or (p.source or "").startswith(("Hunter", "Research", "Apollo")):
             p.verification = verification(_person_pages(s, p), p.email_status)
     found = sorted({t for t, _ in tiers.values() if t})
     best = found[0] if found else None
@@ -238,40 +241,151 @@ def _hunter_source(store: Store, domain: str, kind: str) -> m.Source:
     return src
 
 
-def _save_person(store: Store, org: m.Organisation, e: dict, src: m.Source, status: str | None, score) -> m.Person:
-    pages = [x.get("uri") for x in (e.get("sources") or []) if x.get("uri")][:3]
+STATUS_RANK = {"valid": 3, "accept_all": 2, "unknown": 1, "none": 0, None: 0}
+
+
+def _norm_name(e: dict) -> str:
+    return " ".join(x for x in (e.get("first_name"), e.get("last_name")) if x).strip().lower()
+
+
+def _domain_of(url: str | None) -> str:
+    return (url or "").lower().split("//")[-1].split("/")[0].removeprefix("www.")
+
+
+def apollo_candidates(apollo, domain: str, ctx=None) -> tuple[list[dict], int | None]:
+    """Apollo's people at a website, as Hunter-shaped candidates. The free search gives titles; only the best (by
+    the targeting framework) are looked up (1 credit each) for full name, email, LinkedIn link and employer. People
+    whose Apollo employer is another website (a look-alike company) or whose role has ended are dropped."""
+    people = [p for p in apollo.search_people(domain) if p.get("id") and p.get("first_name")]
+    ranked = []
+    for p in people:
+        tier, rank, _, _ = tier_of(p.get("title"))
+        if tier:
+            ranked.append((tier, -rank, p))
+    if not ranked:
+        return [], None
+    best = min(t for t, _, _ in ranked)
+    ranked = sorted([r for r in ranked if r[0] <= best + 1], key=lambda r: (r[0], r[1]))[:PER_ORG]
+    out, headcount = [], None
+    for _, _, p in ranked:
+        try:
+            full = apollo.match(p["id"])
+        except BudgetExceeded:
+            if ctx is not None:
+                ctx.error("Apollo budget reached: no more person lookups this month")
+            break
+        org = full.get("organization") or {}
+        employer = _domain_of(org.get("primary_domain") or org.get("website_url"))
+        if not full.get("last_name") or (employer and employer != domain.removeprefix("www.")):
+            continue  # name not given, or Apollo places them at a different company
+        here = [h for h in full.get("employment_history") or []
+                if full.get("organization_id") and h.get("organization_id") == full.get("organization_id")]
+        if here and not any(h.get("current") for h in here):
+            continue  # Apollo's history says the role here has ended
+        if org.get("estimated_num_employees") is not None:
+            headcount = org["estimated_num_employees"]
+        email = (full.get("email") or "").strip().lower() or None
+        if email and ("@" not in email or PERSONAL_MAIL.search(email) or email.startswith("email_not_unlocked")):
+            email = None
+        status = EMAIL_STATUS.get((full.get("email_status") or "").lower(), "unknown") if email else None
+        out.append({"value": email, "type": "personal", "first_name": full.get("first_name"),
+                    "last_name": full.get("last_name"), "position": full.get("title") or p.get("title"),
+                    "seniority": None, "confidence": None, "verification": {"status": status} if status else {},
+                    "sources": [{"uri": f"https://app.apollo.io/#/people/{full.get('id') or p['id']}"}],
+                    "linkedin": full.get("linkedin_url"), "_apollo": True, "_apollo_id": full.get("id") or p["id"]})
+    return out, headcount
+
+
+def merge_candidates(apollo: list[dict], hunter: list[dict]) -> list[dict]:
+    """One candidate per person: Apollo and Hunter finding the same name makes two independent sources."""
+    by_name = {}
+    for e in apollo + hunter:
+        k = _norm_name(e)
+        if k not in by_name:
+            by_name[k] = dict(e)
+            continue
+        a = by_name[k]
+        a["sources"] = (a.get("sources") or []) + (e.get("sources") or [])
+        a["_apollo"] = a.get("_apollo") or e.get("_apollo")
+        a["_apollo_id"] = a.get("_apollo_id") or e.get("_apollo_id")
+        a["linkedin"] = a.get("linkedin") or e.get("linkedin")
+        a["_hunter"] = a.get("_hunter") or e.get("_hunter")
+        sa, se = (a.get("verification") or {}).get("status"), (e.get("verification") or {}).get("status")
+        if e.get("value") and (not a.get("value") or STATUS_RANK.get(se, 0) > STATUS_RANK.get(sa, 0)):
+            a["value"], a["verification"], a["confidence"] = e["value"], e.get("verification"), e.get("confidence")
+        a["position"] = a.get("position") or e.get("position")
+        a["seniority"] = a.get("seniority") or e.get("seniority")
+    return list(by_name.values())
+
+
+def _source_label(e: dict, pages: list[str]) -> str:
+    origin = " + ".join(x for x, on in (("Apollo", e.get("_apollo")), ("Hunter", e.get("_hunter", not e.get("_apollo"))))
+                        if on)
+    return f"{origin} ({', '.join(pages) or 'no public pages listed'})"[:1000]
+
+
+def _save_person(store: Store, org: m.Organisation, e: dict, src: m.Source, status: str | None, score,
+                 apollo_src: m.Source | None = None) -> m.Person:
+    pages = [x.get("uri") for x in (e.get("sources") or []) if x.get("uri")][:4]
     person = m.Person(id=store._entity("person"), organisation_id=org.id, name=e["_name"][:200],
                       title=(e.get("position") or None), role_category=e["_cat"], email=e["_email"],
                       linkedin_url=(e.get("linkedin") if str(e.get("linkedin") or "").startswith("https://") else None),
-                      source=f"Hunter domain search ({', '.join(pages) or 'no public pages listed'})"[:1000],
-                      last_verified_at=datetime.now(timezone.utc), email_status=status or "unknown",
+                      source=_source_label(e, pages), last_verified_at=datetime.now(timezone.utc),
+                      email_status=(status or "unknown") if e["_email"] else None,
                       email_confidence=int(score) if score is not None else None, do_not_contact=False)
     store.s.add(person)
     store.s.flush()
-    store.claim(person.id, "email", {"value": e["_email"], "status": status, "pages": pages}, src,
-                confidence="high" if status == "valid" else "medium", method=METHOD)
+    if e.get("_apollo") and apollo_src is not None:
+        store.claim(person.id, "apollo_profile", {"id": e.get("_apollo_id"), "title": e.get("position"),
+                                                  "linkedin_url": e.get("linkedin"),
+                                                  "pages": [p for p in pages if "apollo.io" in p]},
+                    apollo_src, confidence="medium", method=APOLLO_METHOD)
+    if e["_email"]:
+        store.claim(person.id, "email", {"value": e["_email"], "status": status, "pages": pages},
+                    src if src is not None else apollo_src,
+                    confidence="high" if status == "valid" else "medium", method=METHOD)
     return person
 
 
-def lookup_org(store: Store, org: m.Organisation, domain: str, client, ctx=None) -> dict:
-    """One Hunter domain search for one organisation. Returns {'saved': [...], 'asked': bool}."""
+def lookup_org(store: Store, org: m.Organisation, domain: str, client, ctx=None, apollo=None) -> dict:
+    """Apollo (free search, then a paid lookup for the best few) and a Hunter domain search for one organisation.
+    Returns {'saved': [...], 'asked': bool}. Either provider may be missing."""
     from . import research
-    data = client.domain_search(domain)
-    chosen = pick(data.get("emails") or [])
-    src = _hunter_source(store, domain, "domain search")
+    from .sources.apollo import ApolloError
+    found_a, headcount, apollo_src, searched = [], None, None, []
+    if apollo is not None:
+        try:
+            found_a, n = apollo_candidates(apollo, domain, ctx)
+            headcount = ("1-9" if n < 10 else str(n)) if n is not None else None
+            searched.append("Apollo")
+        except ApolloError as e:
+            if ctx is not None:
+                ctx.error(f"Apollo: {e}", org=org.id)
+        apollo_src = m.Source(source_type="apollo", title=f"Apollo people search and lookup: {domain}",
+                              url=f"https://app.apollo.io/#/companies?q={domain}", retrieved_at=datetime.now(timezone.utc))
+        store.s.add(apollo_src)
+        store.s.flush()
+    data, src = {}, None
+    if client is not None:
+        data = client.domain_search(domain)
+        src = _hunter_source(store, domain, "domain search")
+        searched.append("Hunter")
+    hunter = [{**e, "_hunter": True} for e in data.get("emails") or []]
+    chosen = pick(merge_candidates(found_a, hunter))
     saved = []
     for e in chosen:
         status = (e.get("verification") or {}).get("status")
         score = e.get("confidence")
-        if not status:
+        if e["_email"] and status in (None, "unknown") and client is not None:
             v = client.verify(e["_email"])
             status, score = v.get("status") or "unknown", v.get("score", score)
         if status == "invalid":
             continue
-        saved.append(_save_person(store, org, e, src, status, score).name)
-    cl = classify(store, org, "Hunter", data.get("headcount"))
-    store.claim(org.id, "contacts_checked", {"found": len(saved), "domain": domain,
-                                             "hunter_total": len(data.get("emails") or []), **cl}, src,
+        saved.append(_save_person(store, org, e, src, status, score, apollo_src).name)
+    cl = classify(store, org, ", ".join(searched) or "nothing", data.get("headcount") or headcount)
+    store.claim(org.id, "contacts_checked", {"found": len(saved), "domain": domain, "searched": searched,
+                                             "hunter_total": len(data.get("emails") or []),
+                                             "apollo_total": len(found_a), **cl}, src or apollo_src,
                 confidence="high", method=METHOD)
     asked = False
     # nobody, or only an executive fallback: the researchers look for marketing / growth / operations people
@@ -290,8 +404,9 @@ def lookup_org(store: Store, org: m.Organisation, domain: str, client, ctx=None)
                 "If nobody in marketing is named: who runs operations (operations manager, head or VP of operations, "
                 "lending / underwriting / funding operations)? Give full names and current job titles.",
                 "Who are the COO, CEO / president / general manager or owner? Give full names and current job titles."],
-                mode="people", context=(f"Hunter found {'no suitable contact' if not saved else 'only executives'} at "
-                                        f"{domain}."), model=research.DEFAULT_MODEL)
+                mode="people", context=(f"{' and '.join(searched) or 'The contact tools'} found "
+                                        f"{'no suitable contact' if not saved else 'only executives'} at {domain}."),
+                model=research.DEFAULT_MODEL)
             asked = True
     store.audit("contacts.lookup", "organisation", org.id, None, {"domain": domain, "saved": saved, "asked": asked})
     if ctx is not None:
@@ -344,13 +459,20 @@ def find_named(store: Store, client, limit: int = 20, ctx=None, org_ids: list[in
 
 
 def find_contacts(store: Store, limit: int = 10, org_ids: list[int] | None = None, client=None,
-                  min_score: int = MIN_SCORE) -> dict:
-    """The scheduled job. org_ids (the "Find contacts" button) skips the score threshold but not the safeguards."""
+                  min_score: int = MIN_SCORE, apollo=None) -> dict:
+    """The scheduled job. org_ids (the "Find contacts" button) skips the score threshold but not the safeguards.
+    Uses Apollo (APOLLO_API_KEY) and Hunter (HUNTER_API_KEY), whichever are set."""
+    import os
+    from .sources.apollo import ApolloClient
     from .sources.hunter import HunterClient, HunterError
     s = store.s
     out = {"looked_up": 0, "people": 0, "sent_to_research": 0, "emails_found": 0, "skipped": []}
     with job(s, "contacts", {"limit": limit, "org_ids": org_ids}, store.actor) as ctx:
-        client = client or HunterClient(s, job_run_id=ctx.run.id)
+        if apollo is None and client is None and os.environ.get("APOLLO_API_KEY"):
+            apollo = ApolloClient(s, job_run_id=ctx.run.id)
+        if client is None and (os.environ.get("HUNTER_API_KEY") or apollo is None):
+            client = HunterClient(s, job_run_id=ctx.run.id)  # raises when neither key is set
+        out["providers"] = [x for x, c in (("Apollo", apollo), ("Hunter", client)) if c is not None]
         params = {"min_score": 0 if org_ids else min_score, "min_partner": 0 if org_ids else MIN_SCORE_PARTNER_LIST,
                   "limit": 5000 if org_ids else limit,
                   "since": datetime.now(timezone.utc) - timedelta(days=0 if org_ids else RECHECK_DAYS)}
@@ -361,11 +483,12 @@ def find_contacts(store: Store, limit: int = 10, org_ids: list[int] | None = Non
             for oid in wanted - {r["id"] for r in rows}:
                 out["skipped"].append(oid)
         try:
-            out["emails_found"] = find_named(store, client, ctx=ctx, org_ids=org_ids)
+            if client is not None:
+                out["emails_found"] = find_named(store, client, ctx=ctx, org_ids=org_ids)
             for r in rows:
                 org = s.get(m.Organisation, r["id"])
                 try:
-                    res = lookup_org(store, org, r["domain"], client, ctx)
+                    res = lookup_org(store, org, r["domain"], client, ctx, apollo=apollo)
                 except HunterError as e:
                     ctx.error(str(e), org=org.id)
                     if "quota" in str(e) or "refused" in str(e):

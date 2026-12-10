@@ -24,7 +24,7 @@ log = logging.getLogger("ecosystem.scheduler")
 LOCK_KEY = 482_901_337  # arbitrary, constant: the advisory lock id for the scheduler
 CHECK_EVERY_SECONDS = 300
 
-# job → (label, default every_hours, default params, env var it needs)
+# job → (label, default every_hours, default params, env var it needs; "A|B" = either)
 DEFAULTS = {
     # first, so the team's latest pipeline is in before research and contacts pick their targets
     "clickup_sync": ("Sync the team's ClickUp pipeline (relationships, contacts, notes; free)", 24, {},
@@ -40,8 +40,8 @@ DEFAULTS = {
     "asic_register": ("Australia: ASIC credit licence register and complaints data, monthly (free)", 720, {}, None),
     "research_au": ("Australia: research the next companies (Claude, Australian budget)", 24, {"n": 10},
                     "ANTHROPIC_API_KEY"),
-    "contacts": ("Find decision-makers' work emails for the best prospects (Hunter)", 168, {"limit": 10},
-                 "HUNTER_API_KEY"),
+    "contacts": ("Find decision-makers for the best prospects (Apollo and Hunter)", 168, {"limit": 10},
+                 "APOLLO_API_KEY|HUNTER_API_KEY"),
     # last, so it runs after the jobs above when they are due together
     "assistant": ("Assistant: apply safe suggestions, recommend on the rest (Claude), daily report", 24,
                   {"limit": 80}, None),
@@ -152,8 +152,8 @@ def run_schedule(s, sched: m.JobSchedule, actor: str = "scheduler") -> str:
     """Run one schedule now and move its next run on. Returns the status recorded."""
     need = DEFAULTS[sched.job][3]
     started = now()
-    if need and not os.environ.get(need):
-        status = f"skipped: {need} isn't set"
+    if need and not any(os.environ.get(k) for k in need.split("|")):  # "A|B": either key will do
+        status = f"skipped: {need.replace('|', ' or ')} isn't set"
     elif s.scalar(select(m.JobRun.id).where(m.JobRun.job == sched.job, m.JobRun.status == "running")):
         status = "skipped: already running"
     else:

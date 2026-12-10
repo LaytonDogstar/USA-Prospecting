@@ -373,15 +373,18 @@ def research_page(request: Request, db: Session = Depends(get_db), user=Depends(
                   next_up=next_up,
                   keywords=kws, keys={"anthropic": bool(os.environ.get("ANTHROPIC_API_KEY")),
                                       "ahrefs": bool(os.environ.get("AHREFS_API_KEY")),
-                                      "hunter": bool(os.environ.get("HUNTER_API_KEY"))},
+                                      "hunter": bool(os.environ.get("HUNTER_API_KEY")),
+                                      "apollo": bool(os.environ.get("APOLLO_API_KEY"))},
                   models=list(PRICES), default_model=DEFAULT_MODEL,
                   running={r.job for r in runs if r.status == "running"}, ahrefs_plan=request.session.pop("ahrefs_plan", None),
                   hunter_account=request.session.pop("hunter_account", None),
+                  apollo_account=request.session.pop("apollo_account", None),
                   schedules=scheduler.ensure_defaults(db), schedule_defaults=scheduler.DEFAULTS,
                   requests=[(r, db.get(m.Organisation, r.organisation_id)) for r in db.scalars(
                       select(m.ResearchRequest).order_by(m.ResearchRequest.id.desc()).limit(30))],
                   scheduler_on=scheduler.enabled_by_env(),
-                  env_keys={k: bool(os.environ.get(k)) for k in ("ANTHROPIC_API_KEY", "AHREFS_API_KEY", "HUNTER_API_KEY")})
+                  env_keys={need: any(os.environ.get(k) for k in need.split("|"))
+                            for need in {d[3] for d in scheduler.DEFAULTS.values() if d[3]}})
 
 
 def _run_schedule_now(job: str, actor: str) -> None:
@@ -526,6 +529,30 @@ def research_hunter_account(request: Request, db: Session = Depends(get_db), use
             "plan": a.get("plan_name"), "resets on": a.get("reset_date"),
             **{f"{k} used": f"{(v or {}).get('used')} of {(v or {}).get('available')}" for k, v in req.items()}}
     except HunterError as e:
+        flash(request, str(e))
+    return RedirectResponse("/admin/research", status_code=303)
+
+
+@router.post("/research/apollo-account")
+def research_apollo_account(request: Request, db: Session = Depends(get_db), user=Depends(admin_user)):
+    """Free: checks the key works and shows the team's Apollo credits."""
+    from ...sources.apollo import ApolloClient, ApolloError
+    try:
+        c = ApolloClient(db)
+        h = c.health()
+        info = {"key works": "yes" if h.get("healthy") and h.get("is_logged_in") else f"no ({h})"}
+        try:
+            prof = c.profile()
+            for k, v in sorted(prof.items()):
+                if "credit" in k and not isinstance(v, (dict, list)):
+                    info[k.replace("_", " ")] = v
+            usage = prof.get("credit_usage") or {}
+            if isinstance(usage, dict):
+                info.update({k.replace("_", " "): v for k, v in usage.items() if not isinstance(v, (dict, list))})
+        except ApolloError as e:
+            info["credits"] = f"not shown ({e})"
+        request.session["apollo_account"] = info
+    except ApolloError as e:
         flash(request, str(e))
     return RedirectResponse("/admin/research", status_code=303)
 

@@ -12,6 +12,7 @@
     <tr><td>Anthropic (<span class="mono">ANTHROPIC_API_KEY</span>)</td><td>{% if keys.anthropic %}<span class="chip good">set</span>{% else %}<span class="chip warn">not set</span>{% endif %}</td></tr>
     <tr><td>Ahrefs (<span class="mono">AHREFS_API_KEY</span>)</td><td>{% if keys.ahrefs %}<span class="chip good">set</span>{% else %}<span class="chip warn">not set</span>{% endif %}</td></tr>
     <tr><td>Hunter (<span class="mono">HUNTER_API_KEY</span>)</td><td>{% if keys.hunter %}<span class="chip good">set</span>{% else %}<span class="chip warn">not set</span>{% endif %}</td></tr>
+    <tr><td>Apollo (<span class="mono">APOLLO_API_KEY</span>)</td><td>{% if keys.apollo %}<span class="chip good">set</span>{% else %}<span class="chip warn">not set</span>{% endif %}</td></tr>
   </tbody></table>
   <p class="small muted">Keys are set in Railway (USA-Prospecting service → Variables), never here, and are never shown. Saving a variable redeploys the app.</p>
   {% if keys.ahrefs %}
@@ -20,6 +21,12 @@
   {% if keys.hunter %}
   <form method="post" action="/admin/research/hunter-account" class="row">{{ csrf_field(csrf) }}<button>Check Hunter account (free)</button></form>
   {% endif %}
+  {% if keys.apollo %}
+  <form method="post" action="/admin/research/apollo-account" class="row">{{ csrf_field(csrf) }}<button>Check Apollo key and credits (free)</button></form>
+  {% endif %}
+  {% if apollo_account %}<table class="compact small"><tbody>
+    {% for k, v in apollo_account.items() %}<tr><td>{{ k }}</td><td>{{ v }}</td></tr>{% endfor %}
+  </tbody></table>{% endif %}
   {% if hunter_account %}<table class="compact small"><tbody>
     {% for k, v in hunter_account.items() %}<tr><td>{{ k | replace('_', ' ') }}</td><td>{{ v }}</td></tr>{% endfor %}
   </tbody></table>{% endif %}
@@ -103,7 +110,7 @@
   <table class="compact"><thead><tr><th>Job</th><th>On</th><th>Every</th><th>Batch</th><th>Last run</th><th>Next run</th><th></th></tr></thead><tbody>
   {% for sc in schedules %}{% set d = schedule_defaults[sc.job] %}
   <tr><form method="post" action="/admin/research/schedule">{{ csrf_field(csrf) }}<input type="hidden" name="job" value="{{ sc.job }}">
-    <td class="small">{{ d[0] }}{% if d[3] and not env_keys.get(d[3]) %}<div class="muted">needs {{ d[3] }}</div>{% endif %}</td>
+    <td class="small">{{ d[0] }}{% if d[3] and not env_keys.get(d[3]) %}<div class="muted">needs {{ d[3] | replace('|', ' or ') }}</div>{% endif %}</td>
     <td><input type="checkbox" name="enabled" value="1" {{ 'checked' if sc.enabled }} aria-label="Switch on"></td>
     <td><select name="every_hours">{% for h, lbl in ((6, '6 hours'), (12, '12 hours'), (24, 'day'), (72, '3 days'), (168, 'week'), (720, '30 days')) %}<option value="{{ h }}" {{ 'selected' if sc.every_hours == h }}>{{ lbl }}</option>{% endfor %}</select></td>
     <td>{% for k, v in (sc.params or {}).items() %}<input name="p_{{ k }}" value="{{ v }}" size="4" inputmode="numeric" aria-label="{{ k }}">{% else %}<span class="muted small">all</span>{% endfor %}</td>

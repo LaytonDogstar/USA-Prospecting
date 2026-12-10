@@ -263,3 +263,91 @@ def test_ready_to_contact_needs_two_sources_except_team_contacts(store):
     classify(store, org)
     ready = {r["name"] for r in people_table(store.s, {"contactable": "1", "market": "US"})}
     assert ready == {"Vic Rook", "Wes Hare"}
+
+
+class FakeApollo:
+    """Free search with obfuscated last names; match returns the full record (1 credit each in real life)."""
+    def __init__(self, people, full):
+        self.people, self.full, self.calls = people, full, []
+
+    def search_people(self, domain, per_page=25):
+        self.calls.append(("search", domain))
+        return self.people
+
+    def match(self, pid):
+        self.calls.append(("match", pid))
+        return self.full[pid]
+
+
+def _apollo_person(pid, first, last, title, email=None, status="verified", domain="wrenloans.example", current=True):
+    return {"id": pid, "first_name": first, "last_name": last, "title": title, "email": email, "email_status": status,
+            "linkedin_url": f"https://www.linkedin.com/in/{first.lower()}-{last.lower()}-example",
+            "organization_id": "o1", "organization": {"primary_domain": domain, "estimated_num_employees": 40},
+            "employment_history": [{"current": current, "organization_id": "o1", "title": title}]}
+
+
+def test_apollo_and_hunter_together_make_two_sources(store):
+    org = _prospect(store)
+    apollo = FakeApollo(
+        [{"id": "a1", "first_name": "Cy", "last_name_obfuscated": "La***k", "title": "Head of Partnerships"},
+         {"id": "a2", "first_name": "Gil", "last_name_obfuscated": "Ow***l", "title": "Growth Marketing Manager"},
+         {"id": "a3", "first_name": "Hal", "last_name_obfuscated": "Ra***n", "title": "VP Growth"},
+         {"id": "a4", "first_name": "Ivy", "last_name_obfuscated": "Ye***w", "title": "Customer Service Lead"},
+         {"id": "a5", "first_name": "Jo", "last_name_obfuscated": "Ki***e", "title": "CEO"}],
+        {"a1": _apollo_person("a1", "Cy", "Lark", "Head of Partnerships", "cy.lark@wrenloans.example"),
+         "a2": _apollo_person("a2", "Gil", "Owl", "Growth Marketing Manager", None),
+         "a3": _apollo_person("a3", "Hal", "Raven", "VP Growth", "hal@wrenloans.example", domain="wren.example.au")})
+    hunter = FakeHunter({"wrenloans.example": [
+        _email("cy.lark@wrenloans.example", "Cy", "Lark", "Head of Partnerships", status="accept_all")]})
+    out = find_contacts(store, client=hunter, apollo=apollo)
+    assert out["people"] == 2
+    assert ("match", "a4") not in apollo.calls and ("match", "a5") not in apollo.calls  # only the best tiers paid for
+    people = {p.name: p for p in store.s.scalars(select(m.Person).where(m.Person.organisation_id == org.id))}
+    assert "Hal Raven" not in people  # Apollo places him at a look-alike company in another market
+    cy, gil = people["Cy Lark"], people["Gil Owl"]
+    assert cy.source.startswith("Apollo + Hunter") and cy.email_status == "valid"   # Apollo's verified email wins
+    assert cy.verification == "verified" and cy.linkedin_url.endswith("cy-lark-example")
+    assert gil.email is None and gil.email_status is None and gil.verification == "unverified"  # one source, no email
+    # the next run asks Hunter's finder for Gil's email
+    hunter2 = FakeHunter(finder={("Gil", "Owl"): {"email": "gil@wrenloans.example", "verification": {"status": "valid"}}})
+    assert find_contacts(store, client=hunter2, apollo=FakeApollo([], {}))["emails_found"] == 1
+
+
+def test_apollo_budget_stop_and_ended_roles(store):
+    from ecosystem.budget import BudgetExceeded
+    org = _prospect(store)
+
+    class Broke(FakeApollo):
+        def match(self, pid):
+            if pid == "b2":
+                raise BudgetExceeded("apollo budget reached")
+            return super().match(pid)
+    apollo = Broke([{"id": "b1", "first_name": "Kit", "title": "CMO"},
+                    {"id": "b2", "first_name": "Lu", "title": "Head of Marketing"}],
+                   {"b1": _apollo_person("b1", "Kit", "Moss", "CMO", "kit@wrenloans.example", current=False)})
+    out = find_contacts(store, client=FakeHunter(), apollo=apollo)
+    assert out["looked_up"] == 1 and out["people"] == 0  # Kit has left; the budget stopped the second lookup
+    run = store.s.scalar(select(m.JobRun).where(m.JobRun.job == "contacts").order_by(m.JobRun.id.desc()))
+    assert run.status == "done" and any("Apollo budget" in e["message"] for e in run.errors)
+
+
+def test_apollo_client_is_read_only_and_budgeted(session):
+    import httpx
+    import pytest
+    from ecosystem import budget
+    from ecosystem.sources.apollo import ApolloClient, ApolloError
+    seen = []
+
+    def handler(req):
+        seen.append((req.method, req.url.path, req.headers.get("x-api-key")))
+        return httpx.Response(200, json={"person": {"id": "p1"}, "people": [], "healthy": True})
+    c = ApolloClient(session, api_key="test-key", http=httpx.Client(transport=httpx.MockTransport(handler)))
+    with pytest.raises(ApolloError):
+        c._call("POST", "contacts", {"first_name": "x"})            # writes are never allowed
+    c.search_people("wrenloans.example")                              # free
+    with pytest.raises(budget.BudgetExceeded):
+        c.match("p1")                                                 # no Apollo budget set yet: nothing spent
+    budget.set_limit(session, "apollo", 10, "test")
+    c.match("p1")
+    assert seen[0] == ("POST", "/api/v1/mixed_people/api_search", "test-key") and len(seen) == 2
+    assert budget.used(session, "apollo") == 1.0

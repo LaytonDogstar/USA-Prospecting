@@ -44,7 +44,7 @@ EDGE_TYPES = (
 EDGE_STATUSES = ("confirmed", "inferred", "rumoured")
 SOURCE_TYPES = (
     "sec_filing", "regulator", "site_read", "ahrefs", "similarweb", "cfpb", "court", "news", "job_post",
-    "spreadsheet_import", "manual", "hunter",
+    "spreadsheet_import", "manual", "hunter", "apollo",
 )
 CONFIDENCE = ("high", "medium", "low")
 CLAIM_STATUSES = ("proposed", "accepted", "rejected", "superseded")
@@ -61,7 +61,7 @@ REVIEW_KINDS = (
     "possible_match", "dedup", "new_entrant", "material_change", "low_confidence", "parse_failure",
     "relationship_confirm", "manual_check", "research",
 )
-PROVIDERS = ("anthropic", "ahrefs", "similarweb", "hunter")
+PROVIDERS = ("anthropic", "ahrefs", "similarweb", "hunter", "apollo")
 USER_ROLES = ("admin", "reviewer", "viewer")  # reviewer: decides review cards, sees Guide/Report/Notifications, no Admin
 REVIEW_ROLES = ("admin", "reviewer")
 PERSON_ROLE_CATEGORIES = {
