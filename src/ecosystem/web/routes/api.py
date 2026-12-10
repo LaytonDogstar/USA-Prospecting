@@ -36,6 +36,27 @@ def status(db: Session = Depends(get_db), user=Depends(admin_view)):
                                             .group_by(m.ReviewItem.kind)).all())}
 
 
+@router.get("/apollo-search")
+def apollo_search(domain: str, db: Session = Depends(get_db), user=Depends(admin_view)):
+    """Free diagnostic: how many people Apollo's search lists at a website, sent each way, with job titles only
+    (no names). People search costs no credits."""
+    from ...sources.apollo import ApolloClient, ApolloError
+    domain = domain.strip().lower().removeprefix("https://").removeprefix("http://").removeprefix("www.").split("/")[0]
+    out = {"domain": domain}
+    try:
+        a = ApolloClient(db)
+        for send in ("query", "json", "both"):
+            try:
+                people = a.search_people(domain, send=send)
+                out[send] = {"total": getattr(a, "last_total", None), "returned": len(people),
+                             "keys": getattr(a, "last_raw_keys", []), "titles": [p.get("title") for p in people][:10]}
+            except ApolloError as e:
+                out[send] = {"error": str(e)}
+    except ApolloError as e:
+        out["error"] = str(e)
+    return out
+
+
 @router.get("/report")
 def report_json(hours: int = 24, db: Session = Depends(get_db), user=Depends(admin_view)):
     r = report(db, max(1, min(hours, 24 * 31)))

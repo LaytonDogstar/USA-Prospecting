@@ -39,7 +39,8 @@ class ApolloClient:
             raise ApolloError("APOLLO_API_KEY is not set")
         self.http = http or httpx.Client(timeout=60)
 
-    def _call(self, method: str, path: str, params: dict | None = None, credits: float = 0) -> dict:
+    def _call(self, method: str, path: str, params: dict | None = None, credits: float = 0,
+              send: str = "both") -> dict:
         if (method, path) not in ALLOWED:
             raise ApolloError(f"Apollo {method} {path} is not an allowed (read-only) call")
         if credits:
@@ -49,7 +50,8 @@ class ApolloClient:
             if method == "GET":
                 r = self.http.get(f"{BASE}/{path}", params=params or {}, headers=headers)
             else:  # Apollo documents these as query parameters on a POST; the same values go in the body too
-                r = self.http.post(f"{BASE}/{path}", params=params or {}, json=params or {}, headers=headers)
+                r = self.http.post(f"{BASE}/{path}", params=(params or {}) if send in ("both", "query") else {},
+                                   json=(params or {}) if send in ("both", "json") else None, headers=headers)
             if r.status_code == 429 and attempt < 2:
                 wait = r.headers.get("retry-after")
                 time.sleep(min(60.0, float(wait)) if wait and wait.replace(".", "", 1).isdigit() else 60.0)
@@ -80,10 +82,11 @@ class ApolloClient:
         """Free: the key's user and the team's credit usage."""
         return self._call("GET", "users/api_profile", {"include_credit_usage": "true"})
 
-    def search_people(self, domain: str, per_page: int = 25) -> list[dict]:
+    def search_people(self, domain: str, per_page: int = 25, send: str = "query") -> list[dict]:
         """Free: people Apollo lists at a company website (current titles; last names obfuscated, no emails)."""
         data = self._call("POST", "mixed_people/api_search",
-                          {"q_organization_domains_list[]": [domain], "page": 1, "per_page": per_page})
+                          {"q_organization_domains_list[]": [domain], "page": 1, "per_page": per_page}, send=send)
+        self.last_raw_keys = sorted(data)
         people = data.get("people") or []
         self.last_total = data.get("total_entries", (data.get("pagination") or {}).get("total_entries", len(people)))
         return people
