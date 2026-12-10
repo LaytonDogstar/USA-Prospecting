@@ -57,7 +57,9 @@ src/ecosystem/
                  two backups from the same or next tier); classify() sets person.target_tier, verification (verified: 2+
                  source websites and a valid email; partial: 2+ sources, email unconfirmed; unverified: 1 source, not for
                  outreach; ClickUp contacts not judged) and contact_notes (tiers empty, EXEC FALLBACK, SMALL OPERATOR,
-                 tribal servicer check); upkeep re-applies it. No generic inboxes or personal addresses, invalid
+                 tribal servicer check); upkeep re-applies it, except a person's own check (POST /person/{id}/check,
+                 admins and reviewers: claim "verification", method manual:check:v1, optional LinkedIn URL), which stands.
+                 Reviewers may also add people. No generic inboxes or personal addresses, invalid
                  never saved; only executives found → also a people research request; nobody suitable → research request in "people" mode (names + titles, never LinkedIn);
                  approved names become people without email and the next run uses Hunter's email finder. Rechecks after 90 days
   asic.py        Australia: ASIC Credit Licensee Dataset (data.gov.au, monthly, free). Imports licensees that may provide

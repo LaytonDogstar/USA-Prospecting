@@ -533,3 +533,33 @@ def test_admin_renames_and_links_same_owners_without_merging(web, session):
     edges = {(e.from_id, e.to_id) for e in session.scalars(select(m.Relationship).where(m.Relationship.type == "same_owner_as"))}
     assert {(oid, other.id), (other.id, oid)} <= edges
     assert session.get(m.Organisation, other.id).lifecycle != "merged"
+
+
+def test_reviewer_adds_and_checks_a_person_and_the_check_stands(web, session):
+    from ecosystem.contacts import classify
+    create_user(session, "rev", "reviewer-password-1", "reviewer")
+    session.commit()
+    oid = org_id(session, "Prairie Holdings, LLC")
+    login(web, "reader", "viewer-password-1")
+    assert web.post(f"/org/{oid}/people", data={"name": "Nell Wren", "source": "x", "csrf": csrf(web)},
+                    follow_redirects=False).status_code == 403
+    login(web, "rev", "reviewer-password-1")
+    assert "Mark as checked" not in web.get(f"/org/{oid}").text
+    r = web.post(f"/org/{oid}/people", data={"name": "Nell Wren", "title": "Head of Growth",
+                                             "source": "Company team page", "csrf": csrf(web)}, follow_redirects=False)
+    assert r.status_code == 303
+    session.expire_all()
+    p = session.scalar(select(m.Person).where(m.Person.name == "Nell Wren"))
+    assert p.verification == "unverified" and p.target_tier == 1
+    assert "Mark as checked" in web.get(f"/org/{oid}").text
+    r = web.post(f"/person/{p.id}/check", data={"verified": "verified", "note": "Team page + LinkedIn, 10 Dec",
+                                                "linkedin_url": "https://www.linkedin.com/in/nell-wren-example",
+                                                "csrf": csrf(web)}, follow_redirects=False)
+    assert r.status_code == 303
+    session.expire_all()
+    p = session.get(m.Person, p.id)
+    assert p.verification == "verified" and p.linkedin_url.endswith("nell-wren-example")
+    classify(Store(session, "upkeep"), session.get(m.Organisation, oid))  # the nightly re-check keeps it
+    assert p.verification == "verified"
+    assert web.post(f"/person/{p.id}/check", data={"verified": "verified", "note": " ", "csrf": csrf(web)},
+                    follow_redirects=False).status_code == 400

@@ -8,7 +8,7 @@ from sqlalchemy import select, text, or_, and_
 from sqlalchemy.orm import Session
 
 from ... import models as m
-from ..deps import require_market, admin_user, current_user, flash, get_db, render, store_for
+from ..deps import require_market, admin_user, reviewer_user, current_user, flash, get_db, render, store_for
 from ..views import ROLE_LABELS
 
 router = APIRouter()
@@ -307,7 +307,7 @@ def set_compliance(org_id: int, request: Request, value: str = Form(...), note: 
 def add_person(org_id: int, request: Request, name: str = Form(...), title: str = Form(""), role_category: str = Form("other"),
                linkedin_url: str = Form(""), email: str = Form(""), source: str = Form(...),
                lawful_basis_note: str = Form("UK GDPR legitimate interests (B2B contact)"), verified: str = Form(""),
-               db: Session = Depends(get_db), user=Depends(admin_user)):
+               db: Session = Depends(get_db), user=Depends(reviewer_user)):
     org = _org_or_404(db, org_id, request)
     if not name.strip() or not source.strip():
         raise HTTPException(400, "Name and source are required")
@@ -317,15 +317,58 @@ def add_person(org_id: int, request: Request, name: str = Form(...), title: str 
     p = m.Person(id=st._entity("person"), organisation_id=org.id, name=name.strip(), title=title.strip() or None,
                  role_category=role_category if role_category in m.PERSON_ROLE_CATEGORIES else "other",
                  linkedin_url=linkedin_url.strip() or None, email=email.strip() or None, source=source.strip(),
-                 lawful_basis_note=lawful_basis_note.strip(), last_verified_at=datetime.now(timezone.utc),
-                 verification=verified if verified in ("verified", "partial", "unverified") else None)
+                 lawful_basis_note=lawful_basis_note.strip(), last_verified_at=datetime.now(timezone.utc))
     db.add(p)
     db.flush()
+    if verified in CHECK_LEVELS:
+        _record_check(st, p, verified, source.strip(), linkedin_url.strip())
     from ...contacts import classify
     classify(st, org, "by hand")
     st.audit("person.add", "organisation", org.id, None, {"person": p.name, "source": p.source})
     flash(request, f"Added {p.name}.")
     return RedirectResponse(f"/org/{org.id}#people", status_code=303)
+
+
+CHECK_LEVELS = ("verified", "partial", "unverified")
+
+
+def _record_check(st, p: m.Person, level: str, note: str, linkedin_url: str = "") -> None:
+    """A person's own check of a contact (company site, LinkedIn, a call): an accepted claim that the contacts job
+    keeps (contacts.classify never overrides it)."""
+    src = m.Source(source_type="manual", url=linkedin_url or None, title=f"Checked by {st.actor}: {note}"[:300],
+                   retrieved_at=datetime.now(timezone.utc))
+    st.s.add(src)
+    st.s.flush()
+    st.claim(p.id, "verification", level, src, confidence="high", method="manual:check:v1")
+    p.verification, p.last_verified_at = level, datetime.now(timezone.utc)
+    if linkedin_url:
+        p.linkedin_url = linkedin_url
+
+
+@router.post("/person/{person_id}/check")
+def check_person(person_id: int, request: Request, verified: str = Form(...), note: str = Form(...),
+                 linkedin_url: str = Form(""), db: Session = Depends(get_db), user=Depends(reviewer_user)):
+    """Admins and reviewers: record how far a contact has been checked by hand (e.g. company site + LinkedIn)."""
+    p = db.get(m.Person, person_id)
+    if p is None:
+        raise HTTPException(404, "No such person")
+    org = db.get(m.Organisation, p.organisation_id) if p.organisation_id else None
+    require_market(request, org)
+    linkedin_url, note = linkedin_url.strip(), note.strip()
+    if verified not in CHECK_LEVELS or not note:
+        raise HTTPException(400, "Choose a level and say what you checked")
+    if linkedin_url and not linkedin_url.startswith("https://"):
+        raise HTTPException(400, "LinkedIn URL must start with https://")
+    st = store_for(db, user)
+    before = p.verification
+    _record_check(st, p, verified, note, linkedin_url)
+    if org is not None:
+        from ...contacts import classify
+        classify(st, org, "by hand")
+    st.audit("person.check", "organisation", p.organisation_id, {"person": p.name, "verification": before},
+             {"person": p.name, "verification": verified, "note": note, "linkedin": linkedin_url or None})
+    flash(request, f"{p.name}: marked {verified}.")
+    return RedirectResponse(f"/org/{p.organisation_id}#people", status_code=303)
 
 
 @router.post("/org/{org_id}/contacts")

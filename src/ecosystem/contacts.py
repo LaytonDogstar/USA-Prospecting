@@ -188,11 +188,15 @@ def classify(store: Store, org: m.Organisation, searched: str = "Hunter", headco
         if tier and p.role_category in (None, "other"):
             p.role_category = cat
         tiers[p.id] = (tier, role)
-        if (p.source or "").startswith("ClickUp"):
+        checked = s.scalar(select(m.Claim.value).where(
+            m.Claim.entity_id == p.id, m.Claim.attribute == "verification", m.Claim.status == "accepted",
+            m.Claim.method == "manual:check:v1").order_by(m.Claim.id.desc()).limit(1))
+        if checked:
+            p.verification = checked  # a person checked it by hand (site + LinkedIn, say): that stands
+        elif (p.source or "").startswith("ClickUp"):
             pass  # the team's own pipeline contact: not judged by the prospecting standard
         elif p.verification is None or (p.source or "").startswith(("Hunter", "Research")):
-            p.verification = verification(_person_pages(s, p), p.email_status)  # a person's own call on a by-hand
-            # entry (site + LinkedIn checked) stands
+            p.verification = verification(_person_pages(s, p), p.email_status)
     found = sorted({t for t, _ in tiers.values() if t})
     best = found[0] if found else None
     flags = []
