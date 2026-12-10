@@ -82,7 +82,7 @@ class ApolloClient:
         """Free: the key's user and the team's credit usage."""
         return self._call("GET", "users/api_profile", {"include_credit_usage": "true"})
 
-    def search_people(self, domain: str, per_page: int = 25, send: str = "query") -> list[dict]:
+    def search_people(self, domain: str, per_page: int = 100, send: str = "query") -> list[dict]:
         """Free: people Apollo lists at a company website (current titles; last names obfuscated, no emails)."""
         data = self._call("POST", "mixed_people/api_search",
                           {"q_organization_domains_list[]": [domain], "page": 1, "per_page": per_page}, send=send)
