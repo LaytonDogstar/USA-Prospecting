@@ -84,7 +84,9 @@ class ApolloClient:
         """Free: people Apollo lists at a company website (current titles; last names obfuscated, no emails)."""
         data = self._call("POST", "mixed_people/api_search",
                           {"q_organization_domains_list[]": [domain], "page": 1, "per_page": per_page})
-        return data.get("people") or []
+        people = data.get("people") or []
+        self.last_total = data.get("total_entries", (data.get("pagination") or {}).get("total_entries", len(people)))
+        return people
 
     def match(self, person_id: str) -> dict:
         """1 credit: one person's full name, current title, LinkedIn URL, work email and its status, employer.

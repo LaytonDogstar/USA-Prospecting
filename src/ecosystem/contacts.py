@@ -26,6 +26,7 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select, text
 
+from . import budget
 from . import models as m
 from .budget import BudgetExceeded
 from .sources.apollo import EMAIL_STATUS
@@ -257,11 +258,15 @@ def apollo_candidates(apollo, domain: str, ctx=None) -> tuple[list[dict], int | 
     the targeting framework) are looked up (1 credit each) for full name, email, LinkedIn link and employer. People
     whose Apollo employer is another website (a look-alike company) or whose role has ended are dropped."""
     people = [p for p in apollo.search_people(domain) if p.get("id") and p.get("first_name")]
+    stats = {"domain": domain, "listed": getattr(apollo, "last_total", len(people)), "in_tiers": 0, "looked_up": 0,
+             "kept": 0}
+    apollo.stats = stats
     ranked = []
     for p in people:
         tier, rank, _, _ = tier_of(p.get("title"))
         if tier:
             ranked.append((tier, -rank, p))
+    stats["in_tiers"] = len(ranked)
     if not ranked:
         return [], None
     best = min(t for t, _, _ in ranked)
@@ -274,6 +279,7 @@ def apollo_candidates(apollo, domain: str, ctx=None) -> tuple[list[dict], int | 
             if ctx is not None:
                 ctx.error("Apollo budget reached: no more person lookups this month")
             break
+        stats["looked_up"] += 1
         org = full.get("organization") or {}
         employer = _domain_of(org.get("primary_domain") or org.get("website_url"))
         if not full.get("last_name") or (employer and employer != domain.removeprefix("www.")):
@@ -293,6 +299,7 @@ def apollo_candidates(apollo, domain: str, ctx=None) -> tuple[list[dict], int | 
                     "seniority": None, "confidence": None, "verification": {"status": status} if status else {},
                     "sources": [{"uri": f"https://app.apollo.io/#/people/{full.get('id') or p['id']}"}],
                     "linkedin": full.get("linkedin_url"), "_apollo": True, "_apollo_id": full.get("id") or p["id"]})
+    stats["kept"] = len(out)
     return out, headcount
 
 
@@ -473,6 +480,8 @@ def find_contacts(store: Store, limit: int = 10, org_ids: list[int] | None = Non
         if client is None and (os.environ.get("HUNTER_API_KEY") or apollo is None):
             client = HunterClient(s, job_run_id=ctx.run.id)  # raises when neither key is set
         out["providers"] = [x for x, c in (("Apollo", apollo), ("Hunter", client)) if c is not None]
+        if apollo is not None and budget.limit(s, "apollo", "US")[0] <= 0:
+            ctx.error("Apollo's US budget is 0, so no paid person lookups run (set it under Admin → Research & budgets)")
         params = {"min_score": 0 if org_ids else min_score, "min_partner": 0 if org_ids else MIN_SCORE_PARTNER_LIST,
                   "limit": 5000 if org_ids else limit,
                   "since": datetime.now(timezone.utc) - timedelta(days=0 if org_ids else RECHECK_DAYS)}
@@ -495,6 +504,9 @@ def find_contacts(store: Store, limit: int = 10, org_ids: list[int] | None = Non
                         break
                     continue
                 out["looked_up"] += 1
+                if apollo is not None and getattr(apollo, "stats", None):
+                    out.setdefault("apollo", []).append(apollo.stats)
+                    apollo.stats = None
                 out["people"] += len(res["saved"])
                 out["sent_to_research"] += int(res["asked"])
                 s.flush()
