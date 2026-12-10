@@ -60,7 +60,7 @@ TIER_RULES = [  # (tier, pattern, within-tier rank, role category, label)
     (4, r"\bcoo\b|chief operating", 40, "ceo_gm", "COO"),
     (3, r"(?:lending|underwriting|funding|loan) operations|operations (?:manager|lead|supervisor)|"
         r"(?:underwriting|funding) manager", 30, "operations", "Operations Manager"),
-    (3, r"(?:director|head) (?:of )?operations|operations director", 25, "operations", "Head of Operations"),
+    (3, r"(?:director|head)\b.*\boperations|operations director", 25, "operations", "Head of Operations"),
     (3, VP + r".*operations|operations.*" + VP, 20, "operations", "VP Operations"),
     (4, r"\bceo\b|chief executive|founder|(?<!vice )(?<!vice-)\bpresident\b|\bowner\b|managing (?:member|director)|"
         r"general manager|\bgm\b", 30, "ceo_gm", "CEO / GM"),
@@ -70,9 +70,10 @@ SENIOR = {"executive": 3, "senior": 2}
 EXCLUDE_TITLE = re.compile(r"technolog|engineer|developer|software|\bit\b|information|data|security|project|product "
                            r"manag|analyst|recruit|talent|human resources|\bhr\b|people|finance|accounting|"
                            r"controller|treasur|legal|counsel|attorney|complian|risk|collection|customer (?:service|"
-                           r"care|support|experience)|support|store|branch|district|region(?:al)? manager|"
+                           r"care|support|experience)|assistant to|(?:executive|administrative|personal) assistant|support|store|branch|district|region(?:al)? manager|"
                            r"^(?:senior |executive |assistant )?vice president$|^(?:senior |executive )?vp$|"
                            r"\b(?:uk|emea|europe|apac|canada|australia|brazil|mexico|india|latam)\b", re.I)
+SHARED_DUTY = re.compile(r"complian\w*|risk", re.I)
 PERSONAL_MAIL = re.compile(r"@(?:gmail|googlemail|yahoo|ymail|hotmail|outlook|live|msn|aol|icloud|me|proton(?:mail)?)\.",
                            re.I)
 TIER_NAMES = {1: "T1 Marketing & Growth", 2: "T2 Senior Marketing", 3: "T3 Operations", 4: "T4 Executive"}
@@ -119,7 +120,9 @@ LIMIT :limit
 def tier_of(title: str | None, seniority: str | None = None) -> tuple[int, int, str, str]:
     """(tier 1-4 or 0 for not a target, rank within the tier, role category, matched role)."""
     t = (title or "").lower()
-    if not t or EXCLUDE_TITLE.search(t):
+    # a combined role that also names operations or marketing ("underwriting, compliance and operations") still counts
+    checked = SHARED_DUTY.sub("", t) if re.search(r"operations|marketing", t) else t
+    if not t or EXCLUDE_TITLE.search(checked):
         return 0, 0, "other", ""
     for tier, pattern, rank, cat, label in TIER_RULES:
         if re.search(pattern, t):

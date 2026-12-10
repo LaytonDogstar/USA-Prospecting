@@ -371,3 +371,10 @@ def test_button_finds_more_people_at_outreach_stage_without_duplicates(store):
     assert out["looked_up"] == 1 and out["skipped"] == [live.id]
     names = sorted(p.name for p in store.s.scalars(select(m.Person).where(m.Person.organisation_id == org.id)))
     assert names == ["Al Moth", "Di Wren"]
+
+
+def test_assistants_excluded_and_combined_operations_roles_kept():
+    from ecosystem.contacts import tier_of
+    assert tier_of("Executive Assistant to Chief Executive Officer")[0] == 0
+    assert tier_of("Director of Underwriting, Compliance and Operations")[0] == 3
+    assert tier_of("Chief Compliance Officer")[0] == 0
